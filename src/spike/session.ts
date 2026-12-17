@@ -2,6 +2,7 @@ import { config, type Delegate } from '../config/config';
 import { CameraError, isEmbeddedBrowser, openFrontCamera, stopStream } from '../camera/camera';
 import { eulerYXZDeg, toColumnMajor, type EulerDeg } from '../core/matrix';
 import { percentile, RollingWindow } from '../core/stats';
+import { NetworkWatch } from '../debug/network';
 import { DebugPanel } from '../debug/panel';
 import { FaceScene } from '../render/scene';
 import { MediaPipeFaceTracker } from '../tracking/faceTracker';
@@ -98,6 +99,8 @@ class Session {
   private ultimaRejeicaoDp: IpdRejectReason | null = null;
   private dp: DpReport | null = null;
   private wasmContentType = 'não verificado';
+  private readonly rede = new NetworkWatch();
+  private inicioSessao = 0;
 
   private readonly aoRedimensionar = () => this.resize();
   private readonly aoMudarVisibilidade = () => this.onVisibility();
@@ -119,6 +122,8 @@ class Session {
   }
 
   async start(): Promise<void> {
+    this.rede.start();
+    this.inicioSessao = performance.now();
     showScreen('prova');
     el('selo').textContent = msg.seloAproximado;
     el('btn-fechar').onclick = () => this.close();
@@ -501,6 +506,8 @@ class Session {
         `DP: ${round(this.dp.medianMm)} mm | MAD ${round(this.dp.madRatio * 100, 2)}% | íris ${round(this.dp.meanIrisPx)} px${this.dp.erroMm === null ? '' : ` | erro ${round(this.dp.erroMm)} mm`}`,
       );
     }
+    const rede = this.rede.report();
+    linhas.push(`Rede: ${rede.origens.length} origem(ns) | bloqueios CSP: ${rede.bloqueiosCsp.length}`);
     linhas.push(
       `Tempos: câmera ${since('tryon:camera')} ms | IA ${since('tryon:ia')} ms | 1º rosto ${since('tryon:primeiro-rosto')} ms`,
     );
@@ -531,6 +538,8 @@ class Session {
         fovEmUso: this.scene?.fov ?? FOV_INICIAL,
         fov: this.fov,
         dp: this.dp,
+        sessaoSegundos: Math.round((performance.now() - this.inicioSessao) / 1000),
+        rede: this.rede.report(),
       },
       null,
       2,
@@ -608,6 +617,7 @@ class Session {
     this.stream = null;
     this.video.srcObject = null;
     this.tracker.dispose();
+    this.rede.stop();
     this.scene?.dispose();
     this.scene = null;
     this.panel?.remove();
