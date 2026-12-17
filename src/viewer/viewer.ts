@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { isProvisional, validateManifest, type ProductManifest } from '../products/manifest';
+import { tuneProductMaterials } from '../render/materials';
 import './viewer.css';
 
 type Vista = 'frente' | 'lado' | 'tresquartos' | 'cima';
@@ -65,6 +66,7 @@ async function main(): Promise<void> {
 
   const gltf = await new GLTFLoader().loadAsync(`${BASE}${manifesto.assets.model}`);
   const modelo = gltf.scene;
+  if (params.get('brilho') !== 'original') tuneProductMaterials(modelo, cena.environment);
   cena.add(modelo);
 
   const caixa = new THREE.Box3().setFromObject(modelo);
@@ -153,6 +155,8 @@ async function main(): Promise<void> {
 
   window.addEventListener('resize', ajustar);
   ajustar();
+  const dir = params.get('dir')?.split(',').map(Number);
+  if (dir !== undefined && dir.length === 3) posicoes.tresquartos = new THREE.Vector3(dir[0], dir[1], dir[2]).normalize();
   const vistaInicial = params.get('vista') as Vista | null;
   mostrar(vistaInicial !== null && vistaInicial in posicoes ? vistaInicial : 'tresquartos');
   el('btn-foto').setAttribute('aria-pressed', String(fotoLigada));

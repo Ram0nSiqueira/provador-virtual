@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { GlassesAnchors, SeatingResult } from '../products/seating';
+import { tuneProductMaterials } from './materials';
 
 export interface SceneOptions {
   canvas: HTMLCanvasElement;
@@ -14,6 +15,7 @@ export interface SceneOptions {
   maxPixelRatio: number;
   debug: boolean;
   headOccluder: { center: readonly [number, number, number]; radii: readonly [number, number, number] };
+  earOccluder: { offset: readonly [number, number, number]; radii: readonly [number, number, number] } | null;
 }
 
 export interface CoverCrop {
@@ -93,6 +95,9 @@ export class FaceScene {
   private readonly dobradicas: { no: THREE.Object3D; base: THREE.Quaternion; lado: 1 | -1 }[] = [];
   private readonly marcadores = new THREE.Group();
   private opacidade = 1;
+  private readonly orelhas: THREE.Mesh[] = [];
+  private apoiosOrelha: THREE.Object3D[] = [];
+  private readonly configOrelha: SceneOptions['earOccluder'];
   private videoW = 1;
   private videoH = 1;
   private debug: boolean;
@@ -147,6 +152,18 @@ export class FaceScene {
     cabeca.scale.set(...opts.headOccluder.radii);
     cabeca.position.set(...opts.headOccluder.center);
     cabeca.renderOrder = 1;
+
+    this.configOrelha = opts.earOccluder;
+    if (opts.earOccluder !== null) {
+      for (let i = 0; i < 2; i++) {
+        const orelha = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ colorWrite: false }));
+        orelha.scale.set(...opts.earOccluder.radii);
+        orelha.renderOrder = 1;
+        orelha.visible = false;
+        this.orelhas.push(orelha);
+        this.ancora.add(orelha);
+      }
+    }
 
     this.marcadores.visible = false;
     this.ancora.matrixAutoUpdate = false;
@@ -213,6 +230,8 @@ export class FaceScene {
         o.renderOrder = 2;
       }
     });
+    this.apoiosOrelha = ['ear_rest_left', 'ear_rest_right'].map((n) => raiz.getObjectByName(n)).filter((o): o is THREE.Object3D => o !== undefined);
+    tuneProductMaterials(raiz, this.mundo.environment);
     this.produto = raiz;
     this.produtoAjuste.add(raiz);
     this.oculosTeste.visible = false;
@@ -235,11 +254,22 @@ export class FaceScene {
     }
     const [nariz, orelhaE, orelhaD] = this.marcadores.children;
     nariz?.position.set(...r.noseContact);
-    this.produtoAjuste.updateMatrixWorld(true);
-    const local = (p: [number, number, number]) =>
-      new THREE.Vector3(...p).multiplyScalar(r.nodeScale).applyEuler(this.produtoAjuste.rotation).add(this.produtoAjuste.position);
-    orelhaE?.position.copy(local(anchors.earRestLeftM));
-    orelhaD?.position.copy(local(anchors.earRestRightM));
+    this.ancora.updateMatrixWorld(true);
+    const noAncora = (o: THREE.Object3D | undefined, reserva: [number, number, number]) =>
+      o === undefined
+        ? new THREE.Vector3(...reserva).multiplyScalar(r.nodeScale).applyEuler(this.produtoAjuste.rotation).add(this.produtoAjuste.position)
+        : this.ancora.worldToLocal(o.getWorldPosition(new THREE.Vector3()));
+    const apoioE = noAncora(this.apoiosOrelha[0], anchors.earRestLeftM);
+    const apoioD = noAncora(this.apoiosOrelha[1], anchors.earRestRightM);
+    orelhaE?.position.copy(apoioE);
+    orelhaD?.position.copy(apoioD);
+    const cfg = this.configOrelha;
+    if (cfg !== null) {
+      const [dx, dy, dz] = cfg.offset;
+      this.orelhas[0]?.position.set(apoioE.x + dx, apoioE.y + dy, apoioE.z + dz);
+      this.orelhas[1]?.position.set(apoioD.x - dx, apoioD.y + dy, apoioD.z + dz);
+      for (const o of this.orelhas) o.visible = true;
+    }
   }
 
   setOpacity(o: number): void {

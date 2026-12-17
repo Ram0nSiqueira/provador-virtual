@@ -234,6 +234,7 @@ class Session {
       maxPixelRatio: config.render.maxPixelRatio,
       debug: DEBUG && params.get('malha') === '1',
       headOccluder: config.headOccluder,
+      earOccluder: params.get('orelhas') === '0' ? null : config.earOccluder,
     });
     if (this.manifesto !== null) {
       try {

@@ -42,3 +42,10 @@ A seção 15.3 fala em "p90 do tempo de frame". No iPhone o intervalo entre quad
 Primeiro resultado no rosto canônico com o OC-0001 provisório: vértice ≈ 13 mm, inclinação ≈ 1°, **abertura necessária ≈ 13° (acima do limite de 6°)**. A armação provisória de 140 mm é mais estreita que a cabeça canônica na altura das têmporas, então as hastes entram no rosto antes da orelha. Pode ser a largura provisória (o produto real pode ser mais largo) ou o limite de 6°, que é conservador para acetato. Para testar, `?abertura=12` muda o limite só na sessão.
 
 Isso é prévia: o gate da Fase 4 (CA-01, CA-09) continua valendo.
+
+## Ajustes após o 1º teste no iPhone (17/12, 11h)
+
+Observado nas capturas do dono: encaixe frontal e de perfil bons (haste chega à orelha), mas a armação parecia cromada nas vistas de frente e de baixo, com reflexos brancos fortes nas lentes; a ponta da haste aparecia por cima da orelha.
+
+- **Materiais:** com `scene.environment`, o Three.js ignora o `envMapIntensity` do material. Agora o produto recebe o mapa de ambiente direto no material, com intensidade 0,25 na armação (rugosidade mínima 0,3, clearcoat até 0,35) e 0,15 nas lentes (`src/render/materials.ts`). Vale também no visualizador; `?brilho=original` mostra o antigo.
+- **Oclusor de orelha:** elipsoide de 1,8 × 6 × 3,2 cm logo abaixo de cada `ear_rest` (depois da abertura das hastes), para esconder a ponteira atrás da orelha. Orelhas não são rastreadas: a posição é estimada. `?orelhas=0` desliga.

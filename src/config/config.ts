@@ -45,6 +45,10 @@ export const config = {
     center: [0, 1.0, -4.5] as const,
     radii: [7.2, 9.0, 9.5] as const,
   },
+  earOccluder: {
+    offset: [0.6, -3.0, -0.5] as const,
+    radii: [0.9, 3.0, 1.6] as const,
+  },
   quality: {
     windowMs: 2000,
     downP90Ms: 40,
