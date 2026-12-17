@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { toColumnMajor } from '../../src/core/matrix';
-import { fitFov, parseObjTriangles, parseObjVertices, type FovSample } from '../../src/tracking/fovFit';
+import { fitFov, parseObjTriangles, parseObjVertices, RIGID_LANDMARKS, type FovSample } from '../../src/tracking/fovFit';
 import { canonicalVertices, poseMatrix, syntheticLandmarks } from './helpers';
 
 describe('ajuste de FOV', () => {
@@ -24,6 +24,11 @@ describe('ajuste de FOV', () => {
     expect(r?.bestFovDeg).toBe(63);
     expect(r?.errorRatio).toBeLessThan(0.001);
     expect(r?.curve.length).toBe(101);
+  });
+
+  it('recupera a FOV só com os pontos rígidos', () => {
+    const r = fitFov(samples(63, 1280, 720), canonical, 40, 90, 0.5, RIGID_LANDMARKS);
+    expect(r?.bestFovDeg).toBe(63);
   });
 
   it('funciona com vídeo em retrato', () => {

@@ -23,21 +23,25 @@ interface Prepared {
   escalaOlhos: number;
 }
 
-function prepare(sample: FovSample, canonical: Float32Array, count: number): Prepared {
+export const RIGID_LANDMARKS = [33, 133, 362, 263, 168, 6, 197, 195, 5, 4, 1, 10, 151, 9, 234, 454, 127, 356, 70, 300];
+
+function prepare(sample: FovSample, canonical: Float32Array, indices: readonly number[]): Prepared {
+  const count = indices.length;
   const pontos = new Float32Array(count * 3);
   const alvo = new Float32Array(count * 2);
-  for (let i = 0; i < count; i++) {
+  for (let k = 0; k < count; k++) {
+    const i = indices[k] ?? 0;
     const p = transformPoint(
       sample.matrixColumnMajor,
       canonical[i * 3] ?? 0,
       canonical[i * 3 + 1] ?? 0,
       canonical[i * 3 + 2] ?? 0,
     );
-    pontos[i * 3] = p.x;
-    pontos[i * 3 + 1] = p.y;
-    pontos[i * 3 + 2] = p.z;
-    alvo[i * 2] = (sample.landmarks[i * 3] ?? 0) * sample.width;
-    alvo[i * 2 + 1] = (sample.landmarks[i * 3 + 1] ?? 0) * sample.height;
+    pontos[k * 3] = p.x;
+    pontos[k * 3 + 1] = p.y;
+    pontos[k * 3 + 2] = p.z;
+    alvo[k * 2] = (sample.landmarks[i * 3] ?? 0) * sample.width;
+    alvo[k * 2 + 1] = (sample.landmarks[i * 3 + 1] ?? 0) * sample.height;
   }
   return {
     pontos,
@@ -68,12 +72,15 @@ export function fitFov(
   minDeg: number,
   maxDeg: number,
   stepDeg: number,
+  indices?: readonly number[],
 ): FovFitResult | null {
-  const count = Math.floor(canonical.length / 3);
+  const todos = Math.floor(canonical.length / 3);
+  const lista = indices ?? Array.from({ length: todos }, (_, i) => i);
+  const count = lista.length;
   if (samples.length === 0 || count === 0) {
     return null;
   }
-  const preparados = samples.map((s) => prepare(s, canonical, count));
+  const preparados = samples.map((s) => prepare(s, canonical, lista));
   const curve: { fovDeg: number; errorRatio: number }[] = [];
   let melhor = { fovDeg: Number.NaN, errorPx: Number.POSITIVE_INFINITY, errorRatio: Number.POSITIVE_INFINITY };
   const passos = Math.round((maxDeg - minDeg) / stepDeg);

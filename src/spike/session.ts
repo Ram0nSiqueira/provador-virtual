@@ -6,7 +6,14 @@ import { NetworkWatch } from '../debug/network';
 import { DebugPanel } from '../debug/panel';
 import { FaceScene } from '../render/scene';
 import { MediaPipeFaceTracker } from '../tracking/faceTracker';
-import { fitFov, parseObjTriangles, parseObjVertices, type FovFitResult, type FovSample } from '../tracking/fovFit';
+import {
+  fitFov,
+  parseObjTriangles,
+  parseObjVertices,
+  RIGID_LANDMARKS,
+  type FovFitResult,
+  type FovSample,
+} from '../tracking/fovFit';
 import { IpdCollector, type IpdRejectReason, type IpdResult } from '../tracking/iris';
 import { msg } from '../ui/messages';
 import { el, setMessage, showError, showScreen } from '../ui/screens';
@@ -16,6 +23,7 @@ interface FovReport {
   colunas: Omit<FovFitResult, 'curve'> | null;
   linhas: Omit<FovFitResult, 'curve'> | null;
   curvaResumo: { fovDeg: number; errorRatio: number }[];
+  rigidos: Omit<FovFitResult, 'curve'> | null;
   quadros: number;
   passa: boolean;
 }
@@ -374,7 +382,9 @@ class Session {
     const melhor = melhorOrdem === 'colunas' ? colunas : linhas;
     const resumir = (r: FovFitResult | null) =>
       r === null ? null : { bestFovDeg: r.bestFovDeg, meanErrorPx: round(r.meanErrorPx, 2) ?? 0, errorRatio: round(r.errorRatio, 4) ?? 0 };
+    const rigidos = fitFov(montar(melhorOrdem === 'linhas'), this.canonical, minDeg, maxDeg, stepDeg, RIGID_LANDMARKS);
     this.fov = {
+      rigidos: resumir(rigidos),
       melhorOrdem,
       colunas: resumir(colunas),
       linhas: resumir(linhas),
@@ -498,6 +508,8 @@ class Session {
       linhas.push(
         `FOV: ${m?.bestFovDeg}° erro ${round((m?.errorRatio ?? 0) * 100, 2)}% (${this.fov.melhorOrdem}) ${this.fov.passa ? 'PASSA' : 'NÃO PASSA'}`,
       );
+      const r = this.fov.rigidos;
+      linhas.push(`FOV rígidos: ${r?.bestFovDeg}° erro ${round((r?.errorRatio ?? 0) * 100, 2)}%`);
     }
     if (this.coletandoDp) {
       linhas.push(`DP: ${this.coletorDp.count}/${config.calibration.minSamples} | recusa: ${this.ultimaRejeicaoDp ?? '—'}`);
