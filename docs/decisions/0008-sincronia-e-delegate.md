@@ -1,6 +1,6 @@
 # ADR 0008 — Sincronia e delegate do MediaPipe no iPhone 13
 
-Data: 17/12/2026 · Status: proposto (aguarda aprovação do dono)
+Data: 17/12/2026 · Status: aceito com melhorias pelo dono em 17/12/2026
 
 ## Sincronia (Spike C)
 
@@ -24,3 +24,13 @@ Decisão:
 - Delegate **GPU** por padrão, com o fallback automático para CPU que já existe.
 - Tier médio (1280×720) no iPhone 13; o `QualityManager` da Fase 3 desce para 640×480 se o p90 passar de 40 ms.
 - A meta de inferência de 18 ms (seção 15.1) não se aplica ao iPhone 13: ali o orçamento cabe porque o resto do frame leva ~5 ms. Revisar a meta para o Android intermediário quando houver aparelho.
+
+## Decisão do dono (17/12/2026)
+
+Aprovado com melhorias, que entram no `QualityManager` da Fase 3:
+
+- GPU sempre que disponível e compatível, com o fallback para CPU que já existe.
+- Captura começa em 720p, com monitoramento contínuo de FPS, tempo de frame e estabilidade do rastreamento.
+- Queda significativa de FPS, lentidão ou instabilidade → reduzir para 640×480 automaticamente.
+- Quando o desempenho voltar, **subir de novo** para 720p (com histerese, para não ficar trocando: seção 15.3 — descer com p90 > 40 ms em duas janelas de 2 s; subir com p90 < 22 ms por 10 s, no máximo uma vez por minuto).
+- A troca deve preservar a precisão do rastreamento, a posição 3D e a estabilidade do óculos: troca com fade, reinício dos filtros e recálculo do recorte; a escala `s` calibrada não muda com a resolução.
