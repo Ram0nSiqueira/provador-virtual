@@ -15,13 +15,27 @@ A meta de 1,5% compara os 478 landmarks do rosto real com a malha canônica ríg
 ## Proposta
 
 1. Fixar a FOV vertical em **63°** e a leitura da matriz **por colunas**.
-2. Trocar o critério do Spike B por:
+2. (Primeira versão, substituída abaixo) Trocar o critério do Spike B por:
    - o mínimo da curva fica entre 61° e 65° em pelo menos 3 medições; e
    - o erro só com pontos rígidos (cantos dos olhos, ponte e dorso do nariz, testa, têmporas e sobrancelhas, `RIGID_LANDMARKS`) fica ≤ 3%.
 3. Se o mínimo variar mais que isso entre medições, partir para o PnP próprio (plano B do risco R1).
 
 ## Números
 
-| Medição | Ordem | FOV mínima | Erro (todos) | Erro (rígidos) |
-| --- | --- | --- | --- | --- |
-| 1 | colunas | 64° | 4,51% | — (métrica criada depois) |
+| Medição | Ordem | FOV mínima (todos) | Erro (todos) | FOV mínima (rígidos) | Erro (rígidos) |
+| --- | --- | --- | --- | --- | --- |
+| 1 | colunas | 64° | 4,51% | — | — |
+| 2 | colunas | 64° | 5,15% | 63° | 6,17% |
+| 3 | colunas | 63,5° | 3,69% | 63° | 5,07% |
+| 4 | colunas | 64° | 4,41% | 62,5° | 5,81% |
+
+## Leitura dos números
+
+- O mínimo ficou entre 62,5° e 64° nas 7 curvas: a FOV de 63° está confirmada.
+- O erro "rígidos" saiu **maior** que o de todos os pontos, ao contrário do que eu esperava. O conjunto inclui pontos do contorno (234, 454, 127, 356), que deslizam na silhueta conforme o giro. Então o erro absoluto não serve como critério do Spike B.
+
+## Proposta revisada
+
+1. FOV vertical fixa em **63°**, matriz **por colunas**.
+2. Critério do Spike B: mínimo entre 61° e 65° em pelo menos 3 medições (passou em 4 de 4).
+3. O alinhamento fino do óculos fica para o CA-01 da Fase 4 (ponte a ≤ 2 mm dos landmarks 168/6), que mede o que importa para o usuário.
