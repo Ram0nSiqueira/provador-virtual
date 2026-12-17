@@ -480,6 +480,7 @@ class Session {
     this.assento = seatGlasses(this.anchors, this.refsRosto, this.calibracao.scaleS, {
       ...config.seating,
       maxSplayDeg: ABERTURA_MAX ?? this.manifesto?.fit?.templeSpreadMaxDeg ?? config.seating.maxSplayDeg,
+      warnSplayDeg: this.manifesto?.fit?.templeSpreadWarnDeg ?? config.seating.warnSplayDeg,
     });
     this.scene.applySeating(this.assento, this.anchors);
   }
@@ -564,7 +565,7 @@ class Session {
   private panelSummary(): string {
     const s = this.stats();
     const a = this.assento;
-    const abertura = a === null ? '' : ` | hastes ${round(a.splayLeftDeg)}°${a.splayLimited ? '!' : ''}`;
+    const abertura = a === null ? '' : ` | hastes ${round(a.splayLeftDeg)}°${a.narrowFrameWarning ? ' ⚠ armação possivelmente estreita para este rosto' : ''}`;
     return `${s.fpsP50 ?? '—'} fps | ${this.estado} | ${this.calibracao.level} s ${round(this.calibracao.scaleS, 2)}${abertura}`;
   }
 
@@ -594,13 +595,13 @@ class Session {
       `Estado ${this.estado}${this.parcial ? ' (parcial)' : ''} | giro ${round(this.euler.yaw)}° incl ${round(this.euler.pitch)}° rol ${round(this.euler.roll)}°`,
       `Tremor (celular apoiado): ${s.jitterPx720 ?? '—'} px720 | ${s.jitterRotDeg ?? '—'}° | outliers ${this.quadrosOutlier}`,
       `FOV ${round(this.fovAtual)}° ${this.decisaoFov === null ? (this.fase === 'fov' ? `(medindo ${this.amostrasFov.length}/${config.autoFov.frames})` : '(fixa)') : `(${this.decisaoFov.source}: ${this.decisaoFov.reason})`}`,
-      `Escala: ${c.level} | DP ${round(c.ipdMm)} mm | s ${round(c.scaleS, 3)} | k ${round(this.ks.length > 0 ? percentile(this.ks, 50) : null, 3)}`,
+      `Escala: ${c.level} | DP ${round(c.ipdMm)} mm | s ${round(c.scaleS, 3)} | k ${round(this.ks.length > 0 ? percentile(this.ks, 50) : null, 3)} | DP de referência: ${DP_INFORMADA === null ? 'desconhecida' : `${DP_INFORMADA} mm (informada)`}`,
       this.fase === 'iris'
         ? `Íris: ${this.coletorDp.count}/${config.calibration.minSamples} | recusa ${this.ultimaRejeicaoDp ?? '—'}`
         : `Íris: ${this.resultadoIris === null ? '—' : `${round(this.resultadoIris.medianMm)} mm, MAD ${round(this.resultadoIris.madRatio * 100, 2)}%, ${this.resultadoIris.samples} amostras`}`,
       a === null
         ? `Produto: ${this.manifesto === null ? 'armação de teste' : 'erro ao carregar'}`
-        : `Produto ${this.manifesto?.sku}${this.manifesto !== null && isProvisional(this.manifesto) ? ' (PROVISÓRIO)' : ''} | incl ${round(a.pitchDeg)}° | abertura ${round(a.splayLeftDeg)}°${a.splayLimited ? ` (precisa ${round(a.splayNeededDeg)}°!)` : ''} | vértice ${round(a.vertexDistanceMm)} mm`,
+        : `Produto ${this.manifesto?.sku}${this.manifesto !== null && isProvisional(this.manifesto) ? ' (PROVISÓRIO)' : ''} | incl ${round(a.pitchDeg)}° | abertura ${round(a.splayLeftDeg)}°${a.splayLimited ? ` (precisa ${round(a.splayNeededDeg)}°, acima do limite!)` : ''}${a.narrowFrameWarning ? ' ⚠ armação possivelmente estreita para este rosto' : ''} | vértice ${round(a.vertexDistanceMm)} mm`,
       `Luz ${round(this.luz.value, 0) ?? '—'} | rosto ${round(this.tamanhoRosto * 100)}% da largura | janela p90 ${round(q?.p90Ms)} ms, ${round((q?.processedRatio ?? 0) * 100)}%`,
       `Res: ${this.ultimaTrocaResolucao ?? 'sem trocas'} | Rede: ${this.rede.report().origens.length} origem, CSP ${this.rede.report().bloqueiosCsp.length}`,
       `Tempos: câmera ${since('tryon:camera')} | IA ${since('tryon:ia')} | GLB ${since('tryon:glb')} | 1º rosto ${since('tryon:primeiro-rosto')} ms`,
@@ -629,7 +630,7 @@ class Session {
         calibracao: this.calibracao,
         kMediana: this.ks.length > 0 ? percentile(this.ks, 50) : null,
         iris: this.resultadoIris,
-        dpInformadaMm: DP_INFORMADA,
+        dpReferencia: DP_INFORMADA === null ? { status: 'desconhecida', mm: null } : { status: 'informada no link (confirmar se é medida física)', mm: DP_INFORMADA },
         erroDpMm: DP_INFORMADA !== null && this.resultadoIris !== null ? this.resultadoIris.medianMm - DP_INFORMADA : null,
         produto: this.manifesto === null ? null : { sku: this.manifesto.sku, fonteMedidas: this.manifesto.dimensionsSource },
         assento: this.assento,

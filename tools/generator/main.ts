@@ -125,7 +125,7 @@ async function main(): Promise<void> {
         earRestRight: 'ear_rest_right',
       },
     },
-    fit: { method: 'physical-seating', templeSpreadMaxDeg: 6.0 },
+    fit: { method: 'physical-seating', templeSpreadMaxDeg: 20.0, templeSpreadWarnDeg: 10.0 },
     materials: {
       frame: { type: 'acetate', baseColor: '#' + seg.frameColor.map((c) => Math.round(c * 0.4).toString(16).padStart(2, '0')).join(''), roughness: 0.15, clearcoat: 1 },
       lenses: {

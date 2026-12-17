@@ -34,13 +34,20 @@ describe('assentamento físico', () => {
     expect(Math.abs(r.pitchDeg)).toBeLessThanOrEqual(config.seating.maxPitchDeg);
   });
 
-  it('limita a abertura das hastes e avisa quando precisaria mais', () => {
+  it('abre as hastes até 20° e avisa acima de 10°', () => {
     const r = seatGlasses(anchors, refs, 1, config.seating);
-    expect(r.splayLeftDeg).toBeLessThanOrEqual(6);
-    expect(r.splayLimited).toBe(r.splayNeededDeg > 6);
+    expect(r.splayLeftDeg).toBeCloseTo(Math.min(r.splayNeededDeg, 20), 5);
+    expect(r.splayLimited).toBe(r.splayNeededDeg > 20);
+    expect(r.narrowFrameWarning).toBe(r.splayNeededDeg > 10);
+    const apertado = seatGlasses(anchors, refs, 1.15, config.seating);
+    expect(apertado.narrowFrameWarning).toBe(true);
+    const travado = seatGlasses(anchors, refs, 1.15, { ...config.seating, maxSplayDeg: 6 });
+    expect(travado.splayLeftDeg).toBe(6);
+    expect(travado.splayLimited).toBe(true);
     const largo = seatGlasses({ ...anchors, hingeLeftM: [0.09, 0.008, -0.004], hingeRightM: [-0.09, 0.008, -0.004] }, refs, 1, config.seating);
     expect(largo.splayNeededDeg).toBe(0);
     expect(largo.splayLimited).toBe(false);
+    expect(largo.narrowFrameWarning).toBe(false);
   });
 
   it('rosto menor deixa o óculos relativamente maior', () => {

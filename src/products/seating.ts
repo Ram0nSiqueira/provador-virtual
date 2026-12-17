@@ -16,6 +16,7 @@ export interface SeatingConfig {
   noseGapCm: number;
   maxPitchDeg: number;
   maxSplayDeg: number;
+  warnSplayDeg: number;
   headMarginCm: number;
   corneaAheadOfEyeCm: number;
 }
@@ -28,6 +29,7 @@ export interface SeatingResult {
   splayRightDeg: number;
   splayNeededDeg: number;
   splayLimited: boolean;
+  narrowFrameWarning: boolean;
   vertexDistanceMm: number;
   noseContact: V3;
 }
@@ -131,6 +133,7 @@ export function seatGlasses(anchors: GlassesAnchors, refs: FaceRefs, s: number, 
     splayRightDeg: aplicado,
     splayNeededDeg: necessario,
     splayLimited: necessario > cfg.maxSplayDeg,
+    narrowFrameWarning: necessario > cfg.warnSplayDeg,
     vertexDistanceMm: (lenteZ - cornea) * 10 * s,
     noseContact: [0, yNariz, zContato],
   };

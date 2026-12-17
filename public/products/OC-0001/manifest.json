@@ -84,7 +84,8 @@
   },
   "fit": {
     "method": "physical-seating",
-    "templeSpreadMaxDeg": 6
+    "templeSpreadMaxDeg": 20,
+    "templeSpreadWarnDeg": 10
   },
   "materials": {
     "frame": {

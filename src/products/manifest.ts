@@ -14,7 +14,7 @@ export interface ProductManifest {
   dimensionsMm?: Record<string, number>;
   tolerancesMm?: Record<string, number>;
   anchoring: { origin: string; nodes: Record<string, string> };
-  fit?: { method: string; templeSpreadMaxDeg?: number };
+  fit?: { method: string; templeSpreadMaxDeg?: number; templeSpreadWarnDeg?: number };
   materials?: Record<string, unknown>;
   generation?: {
     generatorVersion: string;
