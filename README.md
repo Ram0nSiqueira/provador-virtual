@@ -2,10 +2,11 @@
 
 Óculos 3D sobre o rosto pela câmera frontal do celular, direto no navegador. Todo o processamento facial roda no aparelho; nada é enviado.
 
-**Fase atual: 1 — spikes.** A página mostra uma armação de teste (não é o produto) e um painel de medição com `?debug=1`.
+**Fase atual: 2 — modelo 3D preliminar do produto 1** (medidas provisórias). A página de prova ainda usa a armação de teste da Fase 1; o modelo do produto entra na Fase 4.
 
 Site: https://ram0nsiqueira.github.io/provador-virtual/
 Modo de teste: https://ram0nsiqueira.github.io/provador-virtual/?debug=1
+Modelo 3D: https://ram0nsiqueira.github.io/provador-virtual/viewer.html?sku=OC-0001
 
 ## Rodar no computador
 
@@ -39,7 +40,8 @@ A câmera só abre em HTTPS. O caminho combinado é o GitHub Pages: cada push na
 | `npm run lint` | ESLint, incluindo os limites entre módulos |
 | `npm run test` | Testes unitários (Vitest) |
 | `npm run test:e2e` | Testes no Chrome com câmera falsa (Playwright) |
-| `npm run validate:glb` | Entra na Fase 2 |
+| `npm run generate -- --front=... --sku=...` | Gera GLB e manifesto a partir das fotos (ver `docs/ADDING_PRODUCT.md`) |
+| `npm run validate:glb` | Confere cada GLB contra o manifesto e o glTF Validator |
 
 ## Parâmetros de teste (só no debug)
 

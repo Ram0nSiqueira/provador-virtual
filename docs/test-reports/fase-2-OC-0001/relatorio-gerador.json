@@ -1,0 +1,56 @@
+{
+  "sku": "OC-0001",
+  "generatorVersion": "0.1.0",
+  "geradoEm": "2026-12-17T12:52:20.893Z",
+  "fotos": {
+    "frontal": "frente.jpg",
+    "lateral": "lado45.jpg"
+  },
+  "segmentacao": {
+    "larguraFotoPx": 1097,
+    "alturaFotoPx": 853,
+    "eixoSimetriaPx": 591,
+    "metadeUsada": "esquerda",
+    "armacaoCortadaNaBorda": {
+      "esquerda": false,
+      "direita": true
+    },
+    "larguraFrentePx": 1165,
+    "lentePx": {
+      "largura": 398,
+      "altura": 255
+    },
+    "pontePx": 158
+  },
+  "escala": {
+    "origem": "provisional",
+    "larguraFrenteAssumidaMm": 140,
+    "mmPorPx": 0.12017,
+    "residuoMm": null
+  },
+  "medidasDoGlbMm": {
+    "frontWidthMm": 140.78,
+    "frontHeightMm": 41.7,
+    "frontDepthMm": 6.51,
+    "lensWidthMm": 49.07,
+    "lensHeightMm": 31.84,
+    "bridgeMm": 17.88,
+    "templeReachMm": 145.05,
+    "triangles": 9602,
+    "textures": 0
+  },
+  "triangulos": 9602,
+  "bytesGlb": 200564,
+  "iou": {
+    "frontalMetadeFonte": 0.9892,
+    "frontalOutraMetade": 0.9141,
+    "lateral": null,
+    "lateralMotivo": "sem foto lateral ortográfica; a foto de 45° é só referência visual"
+  },
+  "observacoes": [
+    "A foto frontal tem perspectiva (câmera um pouco acima) e não é ortográfica: o IoU mede fidelidade à foto, não ao objeto físico.",
+    "A ponta direita da armação está cortada na borda da foto; o contorno usa a metade esquerda espelhada.",
+    "Profundidade, espessuras, curvatura e hastes são paramétricas e provisórias.",
+    "Relevos facetados das hastes vistos na foto de 45° não foram modelados nesta versão."
+  ]
+}

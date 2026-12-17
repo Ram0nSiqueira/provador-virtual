@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 1,
+  "sku": "OC-0001",
+  "name": "Óculos de sol gatinho preto",
+  "category": "glasses",
+  "version": "0.1.0",
+  "assets": {
+    "model": "model.glb",
+    "images": [
+      "images/frontal.jpg",
+      "images/lateral-45.jpg"
+    ]
+  },
+  "dimensionsSource": "provisional",
+  "dimensionsNote": "Medidas PROVISÓRIAS. Sem medida física nem objeto de referência na foto: a escala vem da largura frontal assumida (frontWidthMm). As proporções vêm da foto frontal. Não usar como dimensão real.",
+  "provisionalFields": [
+    "dimensionsMm.*",
+    "generation.params.frontWidthMm",
+    "generation.params.frontThicknessMm",
+    "generation.params.wrapAngleDeg",
+    "generation.params.lensBaseCurve",
+    "generation.params.templeLengthMm",
+    "generation.params.templeThicknessMm",
+    "generation.params.templeHeightRatio",
+    "generation.params.templeMidHeightMm",
+    "generation.params.templeTipHeightMm",
+    "generation.params.templeBendStartRatio",
+    "generation.params.templeBendDeg",
+    "generation.params.pantoscopicDeg",
+    "materials.lenses.transmittance"
+  ],
+  "dimensionsMm": {
+    "lensWidth": 49.1,
+    "lensHeight": 31.8,
+    "bridge": 17.9,
+    "templeLength": 145,
+    "templeReach": 145,
+    "frontWidth": 140.8,
+    "frontHeight": 41.7,
+    "frontThickness": 6.5,
+    "templeThickness": 5,
+    "templeWidth": 18.9,
+    "wrapAngleDeg": 6,
+    "pantoscopicDeg": 8
+  },
+  "tolerancesMm": {
+    "default": 0.3,
+    "frontWidth": 0.5,
+    "templeLength": 1,
+    "templeReach": 1
+  },
+  "anchoring": {
+    "origin": "boxed-centre-line-back-face",
+    "nodes": {
+      "front": "frame_front",
+      "lensLeft": "lens_left",
+      "lensRight": "lens_right",
+      "hingeLeft": "hinge_left",
+      "hingeRight": "hinge_right",
+      "templeLeft": "temple_left",
+      "templeRight": "temple_right",
+      "noseRest": "nose_rest",
+      "earRestLeft": "ear_rest_left",
+      "earRestRight": "ear_rest_right"
+    }
+  },
+  "fit": {
+    "method": "physical-seating",
+    "templeSpreadMaxDeg": 6
+  },
+  "materials": {
+    "frame": {
+      "type": "acetate",
+      "baseColor": "#0d0c0d",
+      "roughness": 0.15,
+      "clearcoat": 1
+    },
+    "lenses": {
+      "type": "solar",
+      "tint": "#4a535e",
+      "transmittance": 0.1
+    }
+  },
+  "generation": {
+    "generatorVersion": "0.1.0",
+    "inputs": {
+      "front": "images/frontal.jpg",
+      "side": "images/lateral-45.jpg"
+    },
+    "sideUsage": "referência visual apenas (vista em perspectiva, não ortográfica)",
+    "params": {
+      "frontWidthMm": 140,
+      "frontThicknessMm": 6.5,
+      "wrapAngleDeg": 6,
+      "lensBaseCurve": 4,
+      "lensGrooveMm": 0.6,
+      "templeLengthMm": 145,
+      "templeThicknessMm": 5,
+      "templeHeightRatio": 1,
+      "templeMidHeightMm": 13,
+      "templeTipHeightMm": 6,
+      "templeBendStartRatio": 0.7,
+      "templeBendDeg": 25,
+      "pantoscopicDeg": 8,
+      "bevelMm": 0.8
+    },
+    "scaleResidualMm": null,
+    "mmPerPx": 0.12017,
+    "sourceHalf": "esquerda",
+    "photoAlignment": {
+      "image": "images/frontal.jpg",
+      "widthPx": 1097,
+      "heightPx": 853,
+      "axisXPx": 591,
+      "lensCenterYPx": 456.5
+    }
+  }
+}

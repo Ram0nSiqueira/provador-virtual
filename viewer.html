@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Visualizador do modelo 3D</title>
+  </head>
+  <body>
+    <main class="viewer">
+      <canvas id="cena" aria-label="Modelo 3D do óculos"></canvas>
+      <p id="aviso" class="aviso"></p>
+      <nav class="vistas" aria-label="Vistas">
+        <button type="button" class="btn" data-vista="frente">Frente</button>
+        <button type="button" class="btn" data-vista="lado">Lado</button>
+        <button type="button" class="btn" data-vista="tresquartos">3/4</button>
+        <button type="button" class="btn" data-vista="cima">Cima</button>
+        <button type="button" class="btn" id="btn-foto">Foto</button>
+      </nav>
+      <section id="medidas" class="medidas" aria-label="Medidas"></section>
+    </main>
+    <script type="module" src="/src/viewer/viewer.ts"></script>
+  </body>
+</html>

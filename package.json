@@ -13,7 +13,8 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
-    "validate:glb": "node -e \"console.log('validate:glb entra na Fase 2')\""
+    "validate:glb": "tsx tools/validate-glb.ts",
+    "generate": "tsx tools/generator/main.ts"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "1.4.0",
@@ -21,12 +22,19 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
     "@playwright/test": "1.66.0",
     "@types/node": "22.20.8",
+    "@types/pngjs": "6.0.5",
     "@types/three": "0.187.0",
     "@vitest/coverage-v8": "5.1.2",
     "eslint": "10.17.0",
     "globals": "17.15.0",
+    "gltf-validator": "2.0.0-dev.3.10",
+    "jpeg-js": "0.4.4",
+    "pngjs": "7.0.0",
+    "tsx": "4.23.16",
     "typescript": "6.0.3",
     "typescript-eslint": "8.76.0",
     "vite": "8.4.4",

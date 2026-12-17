@@ -10,7 +10,12 @@ export default defineConfig({
     ...devices['Pixel 7'],
     permissions: ['camera'],
     launchOptions: {
-      args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
+      args: [
+        '--use-fake-ui-for-media-stream',
+        '--use-fake-device-for-media-stream',
+        '--use-angle=swiftshader',
+        '--enable-unsafe-swiftshader',
+      ],
     },
   },
   projects: [{ name: 'chromium', use: usarChromeLocal ? { channel: 'chrome' } : {} }],

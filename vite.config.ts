@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vitest/config';
 
 const CSP = [
@@ -34,6 +35,12 @@ export default defineConfig({
     assetsInlineLimit: 0,
     modulePreload: { polyfill: false },
     chunkSizeWarningLimit: 800,
+    rolldownOptions: {
+      input: {
+        main: resolve(import.meta.dirname, 'index.html'),
+        viewer: resolve(import.meta.dirname, 'viewer.html'),
+      },
+    },
   },
   server: {
     host: true,
@@ -42,7 +49,7 @@ export default defineConfig({
     include: ['tests/unit/**/*.test.ts'],
     coverage: {
       provider: 'v8',
-      include: ['src/core/**/*.ts', 'src/tracking/fovFit.ts', 'src/tracking/iris.ts', 'src/tracking/faceMetrics.ts'],
+      include: ['src/core/**/*.ts', 'src/tracking/fovFit.ts', 'src/tracking/iris.ts', 'src/tracking/faceMetrics.ts', 'src/products/manifest.ts', 'tools/generator/raster.ts', 'tools/generator/params.ts'],
       exclude: ['src/core/types.ts'],
       thresholds: { lines: 80, functions: 80, statements: 80, branches: 70 },
     },
