@@ -76,7 +76,7 @@ export class FaceScene {
   private readonly sobreposicao = new THREE.Scene();
   private readonly cameraFundo = new THREE.OrthographicCamera(0, 1, 0, -1, -10, 10);
   private readonly camera3d: THREE.PerspectiveCamera;
-  private readonly texturaVideo: THREE.Texture;
+  private readonly texturaVideo: THREE.VideoTexture;
   private readonly planoVideo: THREE.Mesh;
   private readonly ancora = new THREE.Group();
   private readonly mascara: THREE.Mesh;
@@ -102,10 +102,8 @@ export class FaceScene {
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, opts.maxPixelRatio));
 
-    this.texturaVideo = new THREE.Texture(opts.video);
+    this.texturaVideo = new THREE.VideoTexture(opts.video);
     this.texturaVideo.colorSpace = THREE.SRGBColorSpace;
-    this.texturaVideo.minFilter = THREE.LinearFilter;
-    this.texturaVideo.magFilter = THREE.LinearFilter;
     this.texturaVideo.generateMipmaps = false;
     this.planoVideo = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),

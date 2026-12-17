@@ -46,6 +46,11 @@ export class DebugPanel {
     this.saida.select();
   }
 
+  toggleCompact(): void {
+    this.texto.hidden = !this.texto.hidden;
+    this.saida.hidden = true;
+  }
+
   remove(): void {
     this.raiz.remove();
   }

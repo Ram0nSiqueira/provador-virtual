@@ -32,6 +32,7 @@ const ROW_MAJOR = params.get('matriz') === 'linha';
 const FOV_INICIAL = Number(params.get('fov')) || config.render.verticalFovDeg;
 const DP_INFORMADA = Number(params.get('dp')) || null;
 const BASE = import.meta.env.BASE_URL;
+const RES = Number(params.get('res')) === 640 ? { w: 640, h: 480 } : { w: config.camera.idealWidth, h: config.camera.idealHeight };
 
 function since(nome: string): number | null {
   const inicio = performance.getEntriesByName('tryon:toque')[0];
@@ -131,7 +132,7 @@ class Session {
     };
     setMessage(msg.preparando(0));
 
-    const camera = openFrontCamera(config.camera.idealWidth, config.camera.idealHeight).then((s) => {
+    const camera = openFrontCamera(RES.w, RES.h).then((s) => {
       mark('tryon:camera');
       passo();
       return s;
@@ -444,6 +445,7 @@ class Session {
         },
       },
       { label: 'Relatório', onClick: () => void this.copyReport() },
+      { label: 'Recolher', onClick: () => this.panel?.toggleCompact() },
     ]);
     this.timerPainel = window.setInterval(() => this.panel?.update(this.panelText()), 500);
   }
@@ -512,7 +514,7 @@ class Session {
         url: location.href,
         userAgent: navigator.userAgent,
         tela: { largura: innerWidth, altura: innerHeight, dpr: devicePixelRatio },
-        video: { largura: this.video.videoWidth, altura: this.video.videoHeight },
+        video: { largura: this.video.videoWidth, altura: this.video.videoHeight, pedida: RES },
         versoes: { mediapipe: config.assets.mediapipeVersion, three: config.assets.threeVersion },
         delegate: this.tracker.delegate,
         caiuParaCpu: this.tracker.fellBackToCpu,
@@ -580,7 +582,7 @@ class Session {
 
   private async resumeCamera(): Promise<void> {
     try {
-      this.stream = await openFrontCamera(config.camera.idealWidth, config.camera.idealHeight);
+      this.stream = await openFrontCamera(RES.w, RES.h);
     } catch (erro) {
       this.close();
       this.handleStartError(erro);

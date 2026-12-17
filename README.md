@@ -49,6 +49,7 @@ A câmera só abre em HTTPS. O caminho combinado é o GitHub Pages: cada push na
 | `&delegate=cpu` | Força o MediaPipe na CPU |
 | `&matriz=linha` | Lê a matriz do MediaPipe por linhas |
 | `&fov=60` | FOV inicial da câmera 3D |
+| `&res=640` | Pede a câmera em 640×480 (padrão 1280×720) |
 | `&dp=62` | DP conhecida, para medir o erro da íris |
 
 ## Estrutura
