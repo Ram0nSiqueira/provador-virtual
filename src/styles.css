@@ -191,13 +191,30 @@ body {
 .debug {
   position: absolute;
   left: 8px;
-  right: 8px;
   top: calc(env(safe-area-inset-top) + 68px);
-  max-height: 55dvh;
-  overflow: auto;
-  background: rgba(0, 0, 0, 0.72);
+  max-width: calc(100% - 16px);
   color: #c8ffc8;
   font: 11px/1.35 ui-monospace, Menlo, monospace;
+}
+
+.debug-resumo {
+  min-height: 36px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #c8ffc8;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.debug-corpo {
+  margin-top: 4px;
+  max-height: 42dvh;
+  overflow: auto;
+  background: rgba(0, 0, 0, 0.55);
   border-radius: 8px;
   padding: 8px;
 }

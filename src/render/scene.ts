@@ -171,6 +171,7 @@ export class FaceScene {
     this.mascara.visible = this.debug;
     this.eixos.visible = this.debug;
     this.marcadores.visible = this.debug && this.produto !== null;
+    if (!this.debug) this.pontos.visible = false;
   }
 
   async loadProduct(url: string): Promise<GlassesAnchors> {

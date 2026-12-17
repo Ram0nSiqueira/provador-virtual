@@ -127,6 +127,7 @@ class Session {
   private tamanhoRosto = 0;
   private quadrosOutlier = 0;
   private ultimaTrocaResolucao: string | null = null;
+  private avisoAte = 0;
 
   private fase: CalibPhase = 'fov';
   private fovAtual = FOV_FIXA ?? config.autoFov.defaultDeg;
@@ -141,6 +142,10 @@ class Session {
 
   private readonly aoRedimensionar = () => this.resize();
   private readonly aoMudarVisibilidade = () => this.onVisibility();
+  private readonly aoTocarTela = () => {
+    if (this.panel === null) return;
+    this.panel.setHidden(!this.panel.hidden);
+  };
 
   constructor() {
     this.tracker = new MediaPipeFaceTracker({
@@ -227,7 +232,7 @@ class Session {
       nearCm: config.render.nearCm,
       farCm: config.render.farCm,
       maxPixelRatio: config.render.maxPixelRatio,
-      debug: DEBUG,
+      debug: DEBUG && params.get('malha') === '1',
       headOccluder: config.headOccluder,
     });
     if (this.manifesto !== null) {
@@ -368,7 +373,13 @@ class Session {
     if (decisao !== null) void this.applyTier(decisao);
   }
 
+  private notice(texto: string, ms = 2500): void {
+    this.avisoAte = performance.now() + ms;
+    setMessage(texto);
+  }
+
   private updateMessage(): void {
+    if (performance.now() < this.avisoAte) return;
     if (this.estado === 'searching' || this.estado === 'acquiring') {
       setMessage(msg.semRosto);
       return;
@@ -500,7 +511,7 @@ class Session {
 
   private createPanel(): void {
     const trocar = DELEGATE === 'GPU' ? 'CPU' : 'GPU';
-    let malhaVisivel = true;
+    let malhaVisivel = params.get('malha') === '1';
     const tela = el('tela-prova');
     this.rotulos = new LandmarkLabels(tela);
     this.panel = new DebugPanel(tela, [
@@ -532,13 +543,28 @@ class Session {
         label: 'Gravar 10 s',
         onClick: () => {
           if (this.stream === null || !SessionRecorder.consent()) return;
-          this.gravador.start(this.stream, 10_000, (ok) => setMessage(ok ? 'Gravação salva no aparelho' : 'Gravação indisponível'));
+          this.gravador.start(this.stream, 10_000, (ok) => this.notice(ok ? 'Gravação salva no aparelho' : 'Gravação indisponível'));
         },
       },
       { label: 'Relatório', onClick: () => void this.copyReport() },
-      { label: 'Recolher', onClick: () => this.panel?.toggleCompact() },
+      {
+        label: 'Tela limpa',
+        onClick: () => {
+          this.panel?.toggle();
+          this.panel?.setHidden(true);
+          this.notice('Toque na tela para voltar o painel');
+        },
+      },
     ]);
-    this.timerPainel = window.setInterval(() => this.panel?.update(this.panelText()), 500);
+    this.canvas.addEventListener('click', this.aoTocarTela);
+    this.timerPainel = window.setInterval(() => this.panel?.update(this.panelSummary(), this.panelText()), 500);
+  }
+
+  private panelSummary(): string {
+    const s = this.stats();
+    const a = this.assento;
+    const abertura = a === null ? '' : ` | hastes ${round(a.splayLeftDeg)}°${a.splayLimited ? '!' : ''}`;
+    return `${s.fpsP50 ?? '—'} fps | ${this.estado} | ${this.calibracao.level} s ${round(this.calibracao.scaleS, 2)}${abertura}`;
   }
 
   private stats() {
@@ -565,7 +591,7 @@ class Session {
       `${this.tracker.delegate}${this.tracker.fellBackToCpu ? ' (caiu p/ CPU)' : ''} | vídeo ${this.video.videoWidth}x${this.video.videoHeight} | tier ${this.qualidade.tier}`,
       `FPS ${s.fpsP50} | frame p95 ${s.frameMsP95} | IA ${s.inferenciaMsP50}/${s.inferenciaMsP95} | trabalho p90 ${s.trabalhoMsP90} ms`,
       `Estado ${this.estado}${this.parcial ? ' (parcial)' : ''} | giro ${round(this.euler.yaw)}° incl ${round(this.euler.pitch)}° rol ${round(this.euler.roll)}°`,
-      `Tremor parado: ${s.jitterPx720 ?? '—'} px720 | ${s.jitterRotDeg ?? '—'}° | outliers ${this.quadrosOutlier}`,
+      `Tremor (celular apoiado): ${s.jitterPx720 ?? '—'} px720 | ${s.jitterRotDeg ?? '—'}° | outliers ${this.quadrosOutlier}`,
       `FOV ${round(this.fovAtual)}° ${this.decisaoFov === null ? (this.fase === 'fov' ? `(medindo ${this.amostrasFov.length}/${config.autoFov.frames})` : '(fixa)') : `(${this.decisaoFov.source}: ${this.decisaoFov.reason})`}`,
       `Escala: ${c.level} | DP ${round(c.ipdMm)} mm | s ${round(c.scaleS, 3)} | k ${round(this.ks.length > 0 ? percentile(this.ks, 50) : null, 3)}`,
       this.fase === 'iris'
@@ -618,12 +644,12 @@ class Session {
 
   private async copyReport(): Promise<void> {
     const texto = this.report();
-    this.panel?.showReport(texto);
     try {
       await navigator.clipboard.writeText(texto);
-      setMessage('Relatório copiado');
+      this.notice('Relatório copiado. Cole na conversa.');
     } catch {
-      setMessage('Copie o relatório da caixa de texto');
+      this.panel?.showReport(texto);
+      this.notice('Copie o relatório da caixa de texto');
     }
   }
 
@@ -697,6 +723,7 @@ class Session {
     this.panel = null;
     this.rotulos?.remove();
     this.rotulos = null;
+    this.canvas.removeEventListener('click', this.aoTocarTela);
     void this.wakeLock?.release().catch(() => undefined);
     this.wakeLock = null;
     showScreen('aviso');
