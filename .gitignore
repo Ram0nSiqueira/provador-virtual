@@ -1,0 +1,9 @@
+node_modules
+dist
+coverage
+playwright-report
+test-results
+public/mediapipe
+public/models/face_landmarker.task
+*.local
+.DS_Store

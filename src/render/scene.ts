@@ -1,0 +1,246 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+
+export interface SceneOptions {
+  canvas: HTMLCanvasElement;
+  video: HTMLVideoElement;
+  canonicalVertices: Float32Array;
+  canonicalTriangles: Uint16Array;
+  verticalFovDeg: number;
+  nearCm: number;
+  farCm: number;
+  maxPixelRatio: number;
+  debug: boolean;
+}
+
+export interface CoverCrop {
+  offsetX: number;
+  offsetY: number;
+  visibleWidth: number;
+  visibleHeight: number;
+}
+
+export function coverCrop(videoW: number, videoH: number, viewW: number, viewH: number): CoverCrop {
+  const escala = Math.max(viewW / videoW, viewH / videoH);
+  const visibleWidth = viewW / escala;
+  const visibleHeight = viewH / escala;
+  return {
+    offsetX: (videoW - visibleWidth) / 2,
+    offsetY: (videoH - visibleHeight) / 2,
+    visibleWidth,
+    visibleHeight,
+  };
+}
+
+function buildTestGlasses(): THREE.Group {
+  const grupo = new THREE.Group();
+  const armacao = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.3, metalness: 0.1 });
+  const lente = new THREE.MeshStandardMaterial({
+    color: 0x88aacc,
+    roughness: 0.05,
+    transparent: true,
+    opacity: 0.25,
+    depthWrite: false,
+  });
+  const z = 5.1;
+  for (const lado of [-1, 1]) {
+    const aro = new THREE.Mesh(new THREE.TorusGeometry(2.45, 0.22, 12, 48), armacao);
+    aro.position.set(lado * 3.15, 2.62, z);
+    aro.scale.set(1, 0.8, 1);
+    grupo.add(aro);
+
+    const vidro = new THREE.Mesh(new THREE.CircleGeometry(2.4, 48), lente);
+    vidro.position.copy(aro.position);
+    vidro.scale.set(1, 0.8, 1);
+    vidro.renderOrder = 3;
+    grupo.add(vidro);
+
+    const inicio = new THREE.Vector3(lado * 5.6, 2.9, z);
+    const fim = new THREE.Vector3(lado * 7.9, 2.2, -4.5);
+    const comprimento = inicio.distanceTo(fim);
+    const haste = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.5, comprimento), armacao);
+    haste.position.copy(inicio).lerp(fim, 0.5);
+    haste.lookAt(fim);
+    grupo.add(haste);
+  }
+  const ponte = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.3, 0.3), armacao);
+  ponte.position.set(0, 3.2, z);
+  grupo.add(ponte);
+  return grupo;
+}
+
+export class FaceScene {
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly fundo = new THREE.Scene();
+  private readonly mundo = new THREE.Scene();
+  private readonly sobreposicao = new THREE.Scene();
+  private readonly cameraFundo = new THREE.OrthographicCamera(0, 1, 0, -1, -10, 10);
+  private readonly camera3d: THREE.PerspectiveCamera;
+  private readonly texturaVideo: THREE.Texture;
+  private readonly planoVideo: THREE.Mesh;
+  private readonly ancora = new THREE.Group();
+  private readonly mascara: THREE.Mesh;
+  private readonly eixos = new THREE.AxesHelper(6);
+  private readonly pontos: THREE.Points;
+  private readonly posicoesPontos = new Float32Array(478 * 3);
+  private readonly pmrem: THREE.PMREMGenerator;
+  private videoW = 1;
+  private videoH = 1;
+  private debug: boolean;
+
+  constructor(opts: SceneOptions) {
+    this.debug = opts.debug;
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: opts.canvas,
+      antialias: true,
+      alpha: false,
+      preserveDrawingBuffer: false,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.autoClear = false;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, opts.maxPixelRatio));
+
+    this.texturaVideo = new THREE.Texture(opts.video);
+    this.texturaVideo.colorSpace = THREE.SRGBColorSpace;
+    this.texturaVideo.minFilter = THREE.LinearFilter;
+    this.texturaVideo.magFilter = THREE.LinearFilter;
+    this.texturaVideo.generateMipmaps = false;
+    this.planoVideo = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ map: this.texturaVideo, toneMapped: false, depthWrite: false }),
+    );
+    this.fundo.add(this.planoVideo);
+
+    this.camera3d = new THREE.PerspectiveCamera(opts.verticalFovDeg, 1, opts.nearCm, opts.farCm);
+
+    this.pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.mundo.environment = this.pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+    const geometria = new THREE.BufferGeometry();
+    geometria.setAttribute('position', new THREE.BufferAttribute(opts.canonicalVertices, 3));
+    geometria.setIndex(new THREE.BufferAttribute(opts.canonicalTriangles, 1));
+
+    const oclusor = new THREE.Mesh(geometria, new THREE.MeshBasicMaterial({ colorWrite: false }));
+    oclusor.renderOrder = 1;
+    this.mascara = new THREE.Mesh(
+      geometria,
+      new THREE.MeshBasicMaterial({ color: 0x00e5ff, wireframe: true, transparent: true, opacity: 0.35, depthTest: false }),
+    );
+    this.mascara.renderOrder = 4;
+
+    const oculos = buildTestGlasses();
+    oculos.traverse((o) => {
+      o.renderOrder = Math.max(o.renderOrder, 2);
+    });
+
+    this.ancora.matrixAutoUpdate = false;
+    this.ancora.visible = false;
+    this.ancora.add(oclusor, oculos, this.mascara, this.eixos);
+    this.mundo.add(this.ancora);
+
+    const geoPontos = new THREE.BufferGeometry();
+    geoPontos.setAttribute('position', new THREE.BufferAttribute(this.posicoesPontos, 3));
+    this.pontos = new THREE.Points(
+      geoPontos,
+      new THREE.PointsMaterial({ color: 0xff3366, size: 2.5, sizeAttenuation: false, depthTest: false }),
+    );
+    this.pontos.frustumCulled = false;
+    this.pontos.visible = false;
+    this.sobreposicao.add(this.pontos);
+
+    this.applyDebug();
+  }
+
+  private applyDebug(): void {
+    this.mascara.visible = this.debug;
+    this.eixos.visible = this.debug;
+  }
+
+  setDebug(ativo: boolean): void {
+    this.debug = ativo;
+    this.applyDebug();
+  }
+
+  setFov(fovDeg: number): void {
+    this.camera3d.fov = fovDeg;
+    this.camera3d.updateProjectionMatrix();
+  }
+
+  get fov(): number {
+    return this.camera3d.fov;
+  }
+
+  resize(viewW: number, viewH: number, videoW: number, videoH: number): void {
+    this.videoW = videoW;
+    this.videoH = videoH;
+    this.renderer.setSize(viewW, viewH, false);
+    const corte = coverCrop(videoW, videoH, viewW, viewH);
+
+    this.planoVideo.scale.set(videoW, videoH, 1);
+    this.planoVideo.position.set(videoW / 2, -videoH / 2, 0);
+    this.cameraFundo.left = corte.offsetX;
+    this.cameraFundo.right = corte.offsetX + corte.visibleWidth;
+    this.cameraFundo.top = -corte.offsetY;
+    this.cameraFundo.bottom = -(corte.offsetY + corte.visibleHeight);
+    this.cameraFundo.updateProjectionMatrix();
+
+    this.camera3d.aspect = videoW / videoH;
+    this.camera3d.setViewOffset(videoW, videoH, corte.offsetX, corte.offsetY, corte.visibleWidth, corte.visibleHeight);
+    this.camera3d.updateProjectionMatrix();
+  }
+
+  setFace(matrixColumnMajor: Float32Array | null): void {
+    if (matrixColumnMajor === null) {
+      this.ancora.visible = false;
+      return;
+    }
+    this.ancora.matrix.fromArray(matrixColumnMajor);
+    this.ancora.matrixWorldNeedsUpdate = true;
+    this.ancora.visible = true;
+  }
+
+  setLandmarks(landmarks: Float32Array | null): void {
+    if (landmarks === null || !this.debug) {
+      this.pontos.visible = false;
+      return;
+    }
+    for (let i = 0; i < 478; i++) {
+      this.posicoesPontos[i * 3] = (landmarks[i * 3] ?? 0) * this.videoW;
+      this.posicoesPontos[i * 3 + 1] = -(landmarks[i * 3 + 1] ?? 0) * this.videoH;
+      this.posicoesPontos[i * 3 + 2] = 1;
+    }
+    const atributo = this.pontos.geometry.getAttribute('position');
+    atributo.needsUpdate = true;
+    this.pontos.visible = true;
+  }
+
+  render(): void {
+    this.texturaVideo.needsUpdate = true;
+    this.renderer.clear();
+    this.renderer.render(this.fundo, this.cameraFundo);
+    this.renderer.clearDepth();
+    this.renderer.render(this.mundo, this.camera3d);
+    this.renderer.render(this.sobreposicao, this.cameraFundo);
+  }
+
+  dispose(): void {
+    this.mundo.environment?.dispose();
+    this.pmrem.dispose();
+    this.texturaVideo.dispose();
+    const descartar = (o: THREE.Object3D) => {
+      if (o instanceof THREE.Mesh || o instanceof THREE.Points) {
+        o.geometry.dispose();
+        const materiais = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of materiais) {
+          m.dispose();
+        }
+      }
+    };
+    this.fundo.traverse(descartar);
+    this.mundo.traverse(descartar);
+    this.sobreposicao.traverse(descartar);
+    this.renderer.dispose();
+  }
+}
