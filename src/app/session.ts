@@ -1,0 +1,712 @@
+import { BADGE, canonicalIpdMm, eyeFitK, makeCalibration } from '../calibration/scale';
+import { CameraError, isEmbeddedBrowser, openFrontCamera, stopStream } from '../camera/camera';
+import { LightMeter } from '../camera/light';
+import { config, type Delegate } from '../config/config';
+import { eulerYXZDeg, projectToPixels, transformPoint, type EulerDeg } from '../core/matrix';
+import { poseFromMatrix, poseToMatrix } from '../core/quat';
+import { percentile, RollingWindow } from '../core/stats';
+import type { ScaleCalibration, TrackingState } from '../core/types';
+import { LandmarkLabels } from '../debug/labels';
+import { NetworkWatch } from '../debug/network';
+import { DebugPanel } from '../debug/panel';
+import { SessionRecorder } from '../debug/recorder';
+import { isProvisional, validateManifest, type ProductManifest } from '../products/manifest';
+import { faceRefs, seatGlasses, type GlassesAnchors, type SeatingResult } from '../products/seating';
+import { QualityManager, TIER_RESOLUTION, type QualityTier } from '../quality/qualityManager';
+import { FaceScene } from '../render/scene';
+import { decideFov, type FovDecision } from '../tracking/autoFov';
+import { faceBoxNormalized, isPartialFace, relativeFaceSize } from '../tracking/faceMetrics';
+import { MediaPipeFaceTracker } from '../tracking/faceTracker';
+import { fitFov, parseObjTriangles, parseObjVertices, type FovSample } from '../tracking/fovFit';
+import { IpdCollector, type IpdRejectReason, type IpdResult } from '../tracking/iris';
+import { PoseFilter } from '../tracking/oneEuro';
+import { TrackingStateMachine } from '../tracking/stateMachine';
+import { msg } from '../ui/messages';
+import { el, setMessage, showError, showScreen } from '../ui/screens';
+
+type CalibPhase = 'fov' | 'iris' | 'pronta';
+
+const params = new URLSearchParams(location.search);
+const DEBUG = params.get('debug') === '1';
+const DELEGATE: Delegate = params.get('delegate')?.toUpperCase() === 'CPU' ? 'CPU' : 'GPU';
+const FOV_FIXA = Number(params.get('fov')) || null;
+const DP_INFORMADA = Number(params.get('dp')) || null;
+const SKU = params.get('sku');
+const SEM_PRODUTO = params.get('produto') === 'teste';
+const ABERTURA_MAX = Number(params.get('abertura')) || null;
+const TIER_INICIAL: QualityTier = Number(params.get('res')) === 640 ? 'baixo' : 'medio';
+const BASE = import.meta.env.BASE_URL;
+const PONTE = 168;
+
+function since(nome: string): number | null {
+  const inicio = performance.getEntriesByName('tryon:toque')[0];
+  const fim = performance.getEntriesByName(nome)[0];
+  if (inicio === undefined || fim === undefined) return null;
+  return Math.round(fim.startTime - inicio.startTime);
+}
+
+function mark(nome: string): void {
+  if (performance.getEntriesByName(nome).length === 0) performance.mark(nome);
+}
+
+function round(v: number | null | undefined, casas = 1): number | null {
+  if (v === null || v === undefined || !Number.isFinite(v)) return null;
+  const f = 10 ** casas;
+  return Math.round(v * f) / f;
+}
+
+function rms(valores: number[]): number {
+  if (valores.length < 2) return Number.NaN;
+  const media = valores.reduce((s, v) => s + v, 0) / valores.length;
+  return Math.sqrt(valores.reduce((s, v) => s + (v - media) ** 2, 0) / valores.length);
+}
+
+async function loadManifest(): Promise<ProductManifest | null> {
+  if (SEM_PRODUTO) return null;
+  let sku = SKU;
+  if (sku === null) {
+    const indice = (await (await fetch(`${BASE}products/index.json`)).json()) as { products: string[] };
+    sku = indice.products[0] ?? null;
+  }
+  if (sku === null) return null;
+  const manifesto = (await (await fetch(`${BASE}products/${sku}/manifest.json`)).json()) as unknown;
+  const erros = validateManifest(manifesto);
+  if (erros.length > 0) throw new Error(`manifesto inválido: ${erros.join('; ')}`);
+  return manifesto as ProductManifest;
+}
+
+class Session {
+  private readonly video = el<HTMLVideoElement>('video');
+  private readonly canvas = el<HTMLCanvasElement>('canvas');
+  private readonly contorno = el('contorno');
+  private stream: MediaStream | null = null;
+  private tracker: MediaPipeFaceTracker;
+  private scene: FaceScene | null = null;
+  private canonical: Float32Array = new Float32Array(0);
+  private ipdCanonica = 63;
+  private refsRosto: ReturnType<typeof faceRefs> | null = null;
+  private manifesto: ProductManifest | null = null;
+  private anchors: GlassesAnchors | null = null;
+  private assento: SeatingResult | null = null;
+  private panel: DebugPanel | null = null;
+  private rotulos: LandmarkLabels | null = null;
+  private readonly gravador = new SessionRecorder();
+  private wakeLock: WakeLockSentinel | null = null;
+  private readonly rede = new NetworkWatch();
+  private readonly luz = new LightMeter(config.ui.lightSampleMs);
+
+  private rodando = false;
+  private trocandoDelegate = false;
+  private trocandoResolucao = false;
+  private handleRvfc = 0;
+  private handleRaf = 0;
+  private ultimoTempoVideo = -1;
+  private ultimoAgora = 0;
+  private ultimoApresentado = -1;
+  private timerOculto: number | undefined;
+  private timerPainel: number | undefined;
+  private inicioSessao = 0;
+
+  private readonly janelaFrame = new RollingWindow(config.debug.statsWindowMs);
+  private readonly janelaInferencia = new RollingWindow(config.debug.statsWindowMs);
+  private readonly janelaTrabalho = new RollingWindow(config.debug.statsWindowMs);
+  private readonly janelaPonteX = new RollingWindow(1000);
+  private readonly janelaPonteY = new RollingWindow(1000);
+  private readonly janelaRotacao = new RollingWindow(1000);
+
+  private readonly maquina = new TrackingStateMachine(config.stateMachine);
+  private readonly filtro = new PoseFilter({ ...config.filters });
+  private readonly qualidade = new QualityManager(config.quality, TIER_INICIAL);
+  private readonly matrizFiltrada = new Float32Array(16);
+  private temMatriz = false;
+  private estado: TrackingState = 'idle';
+  private parcial = false;
+  private euler: EulerDeg = { yaw: 0, pitch: 0, roll: 0 };
+  private velocidadeAngular = 0;
+  private ultimoEulerT = 0;
+  private tamanhoRosto = 0;
+  private quadrosOutlier = 0;
+  private ultimaTrocaResolucao: string | null = null;
+
+  private fase: CalibPhase = 'fov';
+  private fovAtual = FOV_FIXA ?? config.autoFov.defaultDeg;
+  private amostrasFov: FovSample[] = [];
+  private decisaoFov: FovDecision | null = null;
+  private readonly coletorDp = new IpdCollector({ ...config.calibration });
+  private ks: number[] = [];
+  private inicioIris = 0;
+  private ultimaRejeicaoDp: IpdRejectReason | null = null;
+  private resultadoIris: IpdResult | null = null;
+  private calibracao: ScaleCalibration = { level: 'aproximado', ipdMm: config.calibration.defaultIpdMm, scaleS: 1, confidence: 0 };
+
+  private readonly aoRedimensionar = () => this.resize();
+  private readonly aoMudarVisibilidade = () => this.onVisibility();
+
+  constructor() {
+    this.tracker = new MediaPipeFaceTracker({
+      wasmUrl: BASE + config.assets.wasmDir,
+      modelUrl: BASE + config.assets.faceModel,
+      delegate: DELEGATE,
+      rowMajorMatrix: false,
+      minFaceDetectionConfidence: config.tracking.minFaceDetectionConfidence,
+      minFacePresenceConfidence: config.tracking.minFacePresenceConfidence,
+      minTrackingConfidence: config.tracking.minTrackingConfidence,
+    });
+    if (FOV_FIXA !== null) {
+      this.fase = 'iris';
+    }
+  }
+
+  async start(): Promise<void> {
+    this.rede.start();
+    this.inicioSessao = performance.now();
+    showScreen('prova');
+    el('selo').textContent = BADGE.aproximado;
+    el('btn-fechar').onclick = () => this.close();
+    el('pausa').hidden = true;
+    this.contorno.classList.remove('oculto');
+    this.maquina.start();
+    this.estado = 'starting';
+
+    let passos = 0;
+    const total = 5;
+    const passo = () => {
+      passos++;
+      setMessage(msg.preparando(Math.round((passos / total) * 100)));
+    };
+    setMessage(msg.preparando(0));
+
+    const res = TIER_RESOLUTION[TIER_INICIAL];
+    const camera = openFrontCamera(res.width, res.height).then((s) => {
+      mark('tryon:camera');
+      passo();
+      return s;
+    });
+    const ia = this.tracker.init().then(() => {
+      mark('tryon:ia');
+      passo();
+    });
+    const malha = fetch(BASE + config.assets.canonicalFace)
+      .then((r) => {
+        if (!r.ok) throw new Error(`malha HTTP ${r.status}`);
+        return r.text();
+      })
+      .then((t) => {
+        passo();
+        return t;
+      });
+    const produto = loadManifest().then((m) => {
+      passo();
+      return m;
+    });
+
+    let textoMalha: string;
+    try {
+      [this.stream, , textoMalha, this.manifesto] = await Promise.all([camera, ia, malha, produto]);
+    } catch (erro) {
+      camera.then(stopStream, () => undefined);
+      this.tracker.dispose();
+      this.handleStartError(erro);
+      return;
+    }
+
+    this.canonical = parseObjVertices(textoMalha);
+    this.ipdCanonica = canonicalIpdMm(this.canonical);
+    this.refsRosto = faceRefs(this.canonical);
+    this.calibracao = makeCalibration('aproximado', config.calibration.defaultIpdMm, this.ipdCanonica, [], 0);
+    this.video.srcObject = this.stream;
+    await this.video.play();
+    await this.waitForVideoSize();
+
+    this.scene = new FaceScene({
+      canvas: this.canvas,
+      video: this.video,
+      canonicalVertices: this.canonical,
+      canonicalTriangles: parseObjTriangles(textoMalha),
+      verticalFovDeg: this.fovAtual,
+      nearCm: config.render.nearCm,
+      farCm: config.render.farCm,
+      maxPixelRatio: config.render.maxPixelRatio,
+      debug: DEBUG,
+      headOccluder: config.headOccluder,
+    });
+    if (this.manifesto !== null) {
+      try {
+        this.anchors = await this.scene.loadProduct(`${BASE}products/${this.manifesto.sku}/${this.manifesto.assets.model}`);
+        mark('tryon:glb');
+        this.reseat();
+      } catch (erro) {
+        console.error(erro);
+        this.anchors = null;
+      }
+    }
+    passo();
+
+    this.resize();
+    window.addEventListener('resize', this.aoRedimensionar);
+    this.video.addEventListener('resize', this.aoRedimensionar);
+    document.addEventListener('visibilitychange', this.aoMudarVisibilidade);
+    void this.requestWakeLock();
+    if (DEBUG) this.createPanel();
+    this.maquina.ready();
+    this.estado = 'searching';
+    setMessage(msg.semRosto);
+    this.rodando = true;
+    this.schedule();
+  }
+
+  private handleStartError(erro: unknown): void {
+    console.error(erro);
+    const recomecar = () => location.reload();
+    if (erro instanceof CameraError) {
+      if (isEmbeddedBrowser(navigator.userAgent) && erro.kind !== 'ocupada') {
+        showError(msg.erro.embutido, '', msg.copiarLink, () => {
+          void navigator.clipboard?.writeText(location.href).then(() => {
+            el('erro-ajuda').textContent = msg.linkCopiado;
+          });
+        });
+        return;
+      }
+      if (erro.kind === 'negada') {
+        showError(msg.erro.negada, msg.erro.negadaAjuda, msg.tentarDeNovo, recomecar);
+        return;
+      }
+      showError(msg.erro[erro.kind], '', msg.tentarDeNovo, recomecar);
+      return;
+    }
+    showError(msg.erro.carregar, '', msg.tentarDeNovo, recomecar);
+  }
+
+  private waitForVideoSize(): Promise<void> {
+    if (this.video.videoWidth > 0) return Promise.resolve();
+    return new Promise((resolve) => {
+      this.video.addEventListener('loadedmetadata', () => resolve(), { once: true });
+    });
+  }
+
+  private resize(): void {
+    if (this.scene === null || this.video.videoWidth === 0) return;
+    const rect = this.canvas.getBoundingClientRect();
+    this.scene.resize(rect.width, rect.height, this.video.videoWidth, this.video.videoHeight);
+    this.filtro.reset();
+  }
+
+  private schedule(): void {
+    if (!this.rodando) return;
+    if ('requestVideoFrameCallback' in this.video) {
+      this.handleRvfc = this.video.requestVideoFrameCallback((agora, meta) => {
+        this.processFrame(agora, meta.presentedFrames);
+        this.schedule();
+      });
+    } else {
+      this.handleRaf = requestAnimationFrame((agora) => {
+        const v = this.video as HTMLVideoElement;
+        if (v.currentTime !== this.ultimoTempoVideo) {
+          this.ultimoTempoVideo = v.currentTime;
+          this.processFrame(agora, -1);
+        }
+        this.schedule();
+      });
+    }
+  }
+
+  private cancelSchedule(): void {
+    if ('cancelVideoFrameCallback' in this.video) this.video.cancelVideoFrameCallback(this.handleRvfc);
+    cancelAnimationFrame(this.handleRaf);
+  }
+
+  private processFrame(agora: number, apresentados: number): void {
+    if (this.scene === null || this.trocandoDelegate) return;
+    const inicioTrabalho = performance.now();
+    if (this.ultimoAgora > 0) this.janelaFrame.push(agora, agora - this.ultimoAgora);
+    this.ultimoAgora = agora;
+    let quadrosCamera = 1;
+    if (apresentados >= 0) {
+      if (this.ultimoApresentado >= 0) quadrosCamera = Math.max(1, apresentados - this.ultimoApresentado);
+      this.ultimoApresentado = apresentados;
+    }
+
+    const rosto = this.tracker.process(this.video, agora);
+    this.janelaInferencia.push(agora, this.tracker.lastInferenceMs);
+    if (this.tracker.needsCpuFallback) {
+      void this.fallbackToCpu();
+      return;
+    }
+
+    this.parcial = rosto !== null && isPartialFace(rosto.landmarks, config.ui.partialMargin);
+    const valido = rosto !== null && !this.parcial;
+    const saida = this.maquina.update(valido, agora);
+    this.estado = saida.state;
+    if (this.estado === 'tracking') mark('tryon:primeiro-rosto');
+    if (saida.resetFilter) this.filtro.reset();
+
+    if (rosto !== null && valido && saida.usePose) {
+      const pose = this.filtro.filter(poseFromMatrix(rosto.faceMatrix), agora / 1000);
+      if (this.filtro.lastEvent === 'outlier') this.quadrosOutlier++;
+      poseToMatrix(pose, this.matrizFiltrada);
+      this.temMatriz = true;
+      this.updateAngles(agora);
+      this.updateJitter(agora);
+      this.tamanhoRosto = relativeFaceSize(rosto.landmarks, rosto.imageWidth, rosto.imageHeight);
+      this.luz.sample(this.video, faceBoxNormalized(rosto.landmarks), agora);
+      if (this.estado === 'tracking') this.calibrate(rosto.landmarks, rosto.faceMatrix, rosto.imageWidth, rosto.imageHeight, agora);
+      this.gravador.addFrame(agora, rosto.landmarks, rosto.faceMatrix);
+    }
+
+    if (this.temMatriz) this.scene.setFace(this.matrizFiltrada);
+    this.scene.setVisible(this.temMatriz && saida.opacity > 0);
+    this.scene.setOpacity(saida.opacity);
+    this.scene.setLandmarks(rosto?.landmarks ?? null);
+    this.rotulos?.draw(rosto?.landmarks ?? null, this.video.videoWidth, this.video.videoHeight);
+    this.contorno.classList.toggle('oculto', this.estado === 'tracking');
+    this.updateMessage();
+    this.scene.render();
+
+    const trabalho = performance.now() - inicioTrabalho;
+    this.janelaTrabalho.push(agora, trabalho);
+    const decisao = this.trocandoResolucao ? null : this.qualidade.push(agora, trabalho, quadrosCamera);
+    if (decisao !== null) void this.applyTier(decisao);
+  }
+
+  private updateMessage(): void {
+    if (this.estado === 'searching' || this.estado === 'acquiring') {
+      setMessage(msg.semRosto);
+      return;
+    }
+    if (this.fase === 'iris' && this.estado === 'tracking') {
+      setMessage(msg.calibrando);
+      return;
+    }
+    if (this.luz.value !== null && this.luz.value < config.ui.minFaceLuminance) {
+      setMessage(msg.escuro);
+      return;
+    }
+    if (this.estado === 'tracking') setMessage('');
+  }
+
+  private updateAngles(agora: number): void {
+    const novo = eulerYXZDeg(this.matrizFiltrada);
+    const dt = (agora - this.ultimoEulerT) / 1000;
+    if (this.ultimoEulerT > 0 && dt > 0) {
+      this.velocidadeAngular = Math.hypot(novo.yaw - this.euler.yaw, novo.pitch - this.euler.pitch, novo.roll - this.euler.roll) / dt;
+    }
+    this.euler = novo;
+    this.ultimoEulerT = agora;
+  }
+
+  private updateJitter(agora: number): void {
+    const w = this.video.videoWidth;
+    const h = this.video.videoHeight;
+    const p = transformPoint(this.matrizFiltrada, this.canonical[PONTE * 3] ?? 0, this.canonical[PONTE * 3 + 1] ?? 0, this.canonical[PONTE * 3 + 2] ?? 0);
+    const px = projectToPixels(p, this.fovAtual, w, h);
+    const para720 = 720 / Math.min(w, h);
+    if (this.velocidadeAngular < 5) {
+      this.janelaPonteX.push(agora, px.x * para720);
+      this.janelaPonteY.push(agora, px.y * para720);
+      this.janelaRotacao.push(agora, this.euler.yaw + this.euler.pitch + this.euler.roll);
+    } else {
+      this.janelaPonteX.clear();
+      this.janelaPonteY.clear();
+      this.janelaRotacao.clear();
+    }
+  }
+
+  private calibrate(landmarks: Float32Array, matrizBruta: Float32Array, w: number, h: number, agora: number): void {
+    if (this.fase === 'fov') {
+      this.amostrasFov.push({ landmarks: landmarks.slice(), matrixColumnMajor: matrizBruta.slice(), width: w, height: h });
+      if (this.amostrasFov.length >= config.autoFov.frames) {
+        const { minDeg, maxDeg, stepDeg } = config.fovFit;
+        this.decisaoFov = decideFov(fitFov(this.amostrasFov, this.canonical, minDeg, maxDeg, stepDeg), config.autoFov);
+        this.amostrasFov = [];
+        this.fovAtual = this.decisaoFov.fovDeg;
+        this.scene?.setFov(this.fovAtual);
+        this.startIris(agora);
+      }
+      return;
+    }
+    if (this.fase !== 'iris') return;
+    this.ultimaRejeicaoDp = this.coletorDp.add({
+      landmarks,
+      width: w,
+      height: h,
+      yawDeg: this.euler.yaw,
+      pitchDeg: this.euler.pitch,
+      angularSpeedDegPerS: this.velocidadeAngular,
+    });
+    if (this.ultimaRejeicaoDp === null) {
+      this.ks.push(eyeFitK(this.canonical, matrizBruta, landmarks, this.fovAtual, w, h));
+    }
+    if (!this.coletorDp.done && agora - this.inicioIris < config.calibration.timeoutMs) return;
+    this.finishIris();
+  }
+
+  private startIris(agora: number): void {
+    this.fase = 'iris';
+    this.coletorDp.reset();
+    this.ks = [];
+    this.inicioIris = agora;
+    this.resultadoIris = null;
+  }
+
+  private finishIris(): void {
+    this.fase = 'pronta';
+    this.resultadoIris = this.coletorDp.result();
+    const r = this.resultadoIris;
+    if (DP_INFORMADA !== null) {
+      this.calibracao = makeCalibration('calibrado', DP_INFORMADA, this.ipdCanonica, this.ks, 1);
+    } else if (r !== null && r.highConfidence && r.inRange && r.samples >= config.calibration.minSamples) {
+      this.calibracao = makeCalibration('estimado', r.medianMm, this.ipdCanonica, this.ks, 1 - r.madRatio);
+    } else {
+      this.calibracao = makeCalibration('aproximado', config.calibration.defaultIpdMm, this.ipdCanonica, this.ks, 0);
+    }
+    el('selo').textContent = BADGE[this.calibracao.level];
+    this.reseat();
+  }
+
+  private reseat(): void {
+    if (this.scene === null || this.anchors === null || this.refsRosto === null) return;
+    this.assento = seatGlasses(this.anchors, this.refsRosto, this.calibracao.scaleS, {
+      ...config.seating,
+      maxSplayDeg: ABERTURA_MAX ?? this.manifesto?.fit?.templeSpreadMaxDeg ?? config.seating.maxSplayDeg,
+    });
+    this.scene.applySeating(this.assento, this.anchors);
+  }
+
+  private async applyTier(tier: QualityTier): Promise<void> {
+    const track = this.stream?.getVideoTracks()[0];
+    if (track === undefined) return;
+    this.trocandoResolucao = true;
+    const alvo = TIER_RESOLUTION[tier];
+    try {
+      await track.applyConstraints({ width: { ideal: alvo.width }, height: { ideal: alvo.height } });
+      this.ultimaTrocaResolucao = `${tier} (${alvo.width}×${alvo.height}) às ${new Date().toLocaleTimeString()}`;
+    } catch (erro) {
+      this.ultimaTrocaResolucao = `falhou: ${erro instanceof Error ? erro.message : String(erro)}`;
+    } finally {
+      this.filtro.reset();
+      this.trocandoResolucao = false;
+    }
+  }
+
+  private async fallbackToCpu(): Promise<void> {
+    if (this.trocandoDelegate) return;
+    this.trocandoDelegate = true;
+    try {
+      await this.tracker.switchToCpu();
+    } finally {
+      this.trocandoDelegate = false;
+    }
+  }
+
+  private createPanel(): void {
+    const trocar = DELEGATE === 'GPU' ? 'CPU' : 'GPU';
+    let malhaVisivel = true;
+    const tela = el('tela-prova');
+    this.rotulos = new LandmarkLabels(tela);
+    this.panel = new DebugPanel(tela, [
+      {
+        label: 'Medir FOV',
+        onClick: () => {
+          this.fase = 'fov';
+          this.amostrasFov = [];
+        },
+      },
+      { label: 'Medir DP', onClick: () => this.startIris(performance.now()) },
+      {
+        label: `Usar ${trocar}`,
+        onClick: () => {
+          const novo = new URLSearchParams(location.search);
+          novo.set('delegate', trocar.toLowerCase());
+          location.search = novo.toString();
+        },
+      },
+      {
+        label: 'Malha',
+        onClick: () => {
+          malhaVisivel = !malhaVisivel;
+          this.scene?.setDebug(malhaVisivel);
+        },
+      },
+      { label: 'Números', onClick: () => this.rotulos?.toggle() },
+      {
+        label: 'Gravar 10 s',
+        onClick: () => {
+          if (this.stream === null || !SessionRecorder.consent()) return;
+          this.gravador.start(this.stream, 10_000, (ok) => setMessage(ok ? 'Gravação salva no aparelho' : 'Gravação indisponível'));
+        },
+      },
+      { label: 'Relatório', onClick: () => void this.copyReport() },
+      { label: 'Recolher', onClick: () => this.panel?.toggleCompact() },
+    ]);
+    this.timerPainel = window.setInterval(() => this.panel?.update(this.panelText()), 500);
+  }
+
+  private stats() {
+    const frames = this.janelaFrame.values();
+    const frameP50 = percentile(frames, 50);
+    return {
+      fpsP50: round(1000 / frameP50),
+      frameMsP50: round(frameP50),
+      frameMsP95: round(percentile(frames, 95)),
+      inferenciaMsP50: round(percentile(this.janelaInferencia.values(), 50)),
+      inferenciaMsP95: round(percentile(this.janelaInferencia.values(), 95)),
+      trabalhoMsP90: round(percentile(this.janelaTrabalho.values(), 90)),
+      jitterPx720: round(Math.hypot(rms(this.janelaPonteX.values()), rms(this.janelaPonteY.values())), 2),
+      jitterRotDeg: round(rms(this.janelaRotacao.values()), 2),
+    };
+  }
+
+  private panelText(): string {
+    const s = this.stats();
+    const c = this.calibracao;
+    const a = this.assento;
+    const q = this.qualidade.lastWindow;
+    const linhas = [
+      `${this.tracker.delegate}${this.tracker.fellBackToCpu ? ' (caiu p/ CPU)' : ''} | vídeo ${this.video.videoWidth}x${this.video.videoHeight} | tier ${this.qualidade.tier}`,
+      `FPS ${s.fpsP50} | frame p95 ${s.frameMsP95} | IA ${s.inferenciaMsP50}/${s.inferenciaMsP95} | trabalho p90 ${s.trabalhoMsP90} ms`,
+      `Estado ${this.estado}${this.parcial ? ' (parcial)' : ''} | giro ${round(this.euler.yaw)}° incl ${round(this.euler.pitch)}° rol ${round(this.euler.roll)}°`,
+      `Tremor parado: ${s.jitterPx720 ?? '—'} px720 | ${s.jitterRotDeg ?? '—'}° | outliers ${this.quadrosOutlier}`,
+      `FOV ${round(this.fovAtual)}° ${this.decisaoFov === null ? (this.fase === 'fov' ? `(medindo ${this.amostrasFov.length}/${config.autoFov.frames})` : '(fixa)') : `(${this.decisaoFov.source}: ${this.decisaoFov.reason})`}`,
+      `Escala: ${c.level} | DP ${round(c.ipdMm)} mm | s ${round(c.scaleS, 3)} | k ${round(this.ks.length > 0 ? percentile(this.ks, 50) : null, 3)}`,
+      this.fase === 'iris'
+        ? `Íris: ${this.coletorDp.count}/${config.calibration.minSamples} | recusa ${this.ultimaRejeicaoDp ?? '—'}`
+        : `Íris: ${this.resultadoIris === null ? '—' : `${round(this.resultadoIris.medianMm)} mm, MAD ${round(this.resultadoIris.madRatio * 100, 2)}%, ${this.resultadoIris.samples} amostras`}`,
+      a === null
+        ? `Produto: ${this.manifesto === null ? 'armação de teste' : 'erro ao carregar'}`
+        : `Produto ${this.manifesto?.sku}${this.manifesto !== null && isProvisional(this.manifesto) ? ' (PROVISÓRIO)' : ''} | incl ${round(a.pitchDeg)}° | abertura ${round(a.splayLeftDeg)}°${a.splayLimited ? ` (precisa ${round(a.splayNeededDeg)}°!)` : ''} | vértice ${round(a.vertexDistanceMm)} mm`,
+      `Luz ${round(this.luz.value, 0) ?? '—'} | rosto ${round(this.tamanhoRosto * 100)}% da largura | janela p90 ${round(q?.p90Ms)} ms, ${round((q?.processedRatio ?? 0) * 100)}%`,
+      `Res: ${this.ultimaTrocaResolucao ?? 'sem trocas'} | Rede: ${this.rede.report().origens.length} origem, CSP ${this.rede.report().bloqueiosCsp.length}`,
+      `Tempos: câmera ${since('tryon:camera')} | IA ${since('tryon:ia')} | GLB ${since('tryon:glb')} | 1º rosto ${since('tryon:primeiro-rosto')} ms`,
+    ];
+    return linhas.join('\n');
+  }
+
+  private report(): string {
+    return JSON.stringify(
+      {
+        data: new Date().toISOString(),
+        url: location.href,
+        userAgent: navigator.userAgent,
+        tela: { largura: innerWidth, altura: innerHeight, dpr: devicePixelRatio },
+        video: { largura: this.video.videoWidth, altura: this.video.videoHeight, tier: this.qualidade.tier, trocas: this.ultimaTrocaResolucao },
+        trackSettings: this.stream?.getVideoTracks()[0]?.getSettings() ?? null,
+        versoes: { mediapipe: config.assets.mediapipeVersion, three: config.assets.threeVersion },
+        delegate: this.tracker.delegate,
+        caiuParaCpu: this.tracker.fellBackToCpu,
+        tempos: { cameraMs: since('tryon:camera'), iaMs: since('tryon:ia'), glbMs: since('tryon:glb'), primeiroRostoMs: since('tryon:primeiro-rosto') },
+        desempenho: this.stats(),
+        janelaQualidade: this.qualidade.lastWindow,
+        estado: this.estado,
+        outliers: this.quadrosOutlier,
+        fov: { emUso: this.fovAtual, decisao: this.decisaoFov },
+        calibracao: this.calibracao,
+        kMediana: this.ks.length > 0 ? percentile(this.ks, 50) : null,
+        iris: this.resultadoIris,
+        dpInformadaMm: DP_INFORMADA,
+        erroDpMm: DP_INFORMADA !== null && this.resultadoIris !== null ? this.resultadoIris.medianMm - DP_INFORMADA : null,
+        produto: this.manifesto === null ? null : { sku: this.manifesto.sku, fonteMedidas: this.manifesto.dimensionsSource },
+        assento: this.assento,
+        luz: this.luz.value,
+        tamanhoRosto: this.tamanhoRosto,
+        sessaoSegundos: Math.round((performance.now() - this.inicioSessao) / 1000),
+        rede: this.rede.report(),
+      },
+      null,
+      2,
+    );
+  }
+
+  private async copyReport(): Promise<void> {
+    const texto = this.report();
+    this.panel?.showReport(texto);
+    try {
+      await navigator.clipboard.writeText(texto);
+      setMessage('Relatório copiado');
+    } catch {
+      setMessage('Copie o relatório da caixa de texto');
+    }
+  }
+
+  private async requestWakeLock(): Promise<void> {
+    try {
+      this.wakeLock = (await navigator.wakeLock?.request('screen')) ?? null;
+    } catch {
+      this.wakeLock = null;
+    }
+  }
+
+  private onVisibility(): void {
+    if (document.hidden) {
+      this.rodando = false;
+      this.cancelSchedule();
+      this.timerOculto = window.setTimeout(() => {
+        stopStream(this.stream);
+        this.stream = null;
+      }, 30_000);
+      return;
+    }
+    window.clearTimeout(this.timerOculto);
+    this.filtro.reset();
+    if (this.stream !== null) {
+      this.rodando = true;
+      void this.requestWakeLock();
+      this.schedule();
+      return;
+    }
+    el('pausa-texto').textContent = msg.cameraPausada;
+    const botao = el<HTMLButtonElement>('btn-continuar');
+    botao.textContent = msg.continuar;
+    botao.onclick = () => void this.resumeCamera();
+    el('pausa').hidden = false;
+  }
+
+  private async resumeCamera(): Promise<void> {
+    const res = TIER_RESOLUTION[this.qualidade.tier];
+    try {
+      this.stream = await openFrontCamera(res.width, res.height);
+    } catch (erro) {
+      this.close();
+      this.handleStartError(erro);
+      return;
+    }
+    this.video.srcObject = this.stream;
+    await this.video.play();
+    el('pausa').hidden = true;
+    this.rodando = true;
+    void this.requestWakeLock();
+    this.schedule();
+  }
+
+  close(): void {
+    this.rodando = false;
+    this.cancelSchedule();
+    this.maquina.stop();
+    window.clearTimeout(this.timerOculto);
+    window.clearInterval(this.timerPainel);
+    window.removeEventListener('resize', this.aoRedimensionar);
+    this.video.removeEventListener('resize', this.aoRedimensionar);
+    document.removeEventListener('visibilitychange', this.aoMudarVisibilidade);
+    stopStream(this.stream);
+    this.stream = null;
+    this.video.srcObject = null;
+    this.tracker.dispose();
+    this.rede.stop();
+    this.scene?.dispose();
+    this.scene = null;
+    this.panel?.remove();
+    this.panel = null;
+    this.rotulos?.remove();
+    this.rotulos = null;
+    void this.wakeLock?.release().catch(() => undefined);
+    this.wakeLock = null;
+    showScreen('aviso');
+  }
+}
+
+let atual: Session | null = null;
+
+export async function startSession(): Promise<void> {
+  atual?.close();
+  atual = new Session();
+  await atual.start();
+}

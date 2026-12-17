@@ -1,10 +1,10 @@
 {
   "sku": "OC-0001",
   "generatorVersion": "0.1.0",
-  "geradoEm": "2026-12-17T12:52:20.893Z",
+  "geradoEm": "2026-12-17T13:11:27.233Z",
   "fotos": {
-    "frontal": "frente.jpg",
-    "lateral": "lado45.jpg"
+    "frontal": "frontal.jpg",
+    "lateral": "lateral-45.jpg"
   },
   "segmentacao": {
     "larguraFotoPx": 1097,

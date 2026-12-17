@@ -48,7 +48,10 @@ async function main(): Promise<void> {
     .filter(([k]) => k in ROTULOS)
     .map(([k, v]) => `<tr><td>${ROTULOS[k] ?? k}</td><td>${v}${k.endsWith('Deg') ? '' : ' mm'}</td></tr>`)
     .join('');
-  el('medidas').innerHTML = `<p class="prov">${isProvisional(manifesto) ? 'PROVISÓRIO' : 'Medido'}</p><table>${linhas}</table>`;
+  const notas = Object.values(manifesto.provisionalGeometry ?? {})
+    .map((g) => `<p class="prov">${g.note ?? ''}</p>`)
+    .join('');
+  el('medidas').innerHTML = `<p class="prov">${isProvisional(manifesto) ? 'PROVISÓRIO' : 'Medido'}</p><table>${linhas}</table>${notas}`;
 
   const canvas = el<HTMLCanvasElement>('cena');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });

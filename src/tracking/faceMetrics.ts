@@ -78,3 +78,32 @@ export function irisIpd(landmarks: Float32Array, width: number, height: number, 
 export function relativeFaceSize(landmarks: Float32Array, width: number, height: number): number {
   return eyeCornerDistancePx(landmarks, width, height) / width;
 }
+
+const PONTOS_ESSENCIAIS = [33, 263, 168, 234, 454, 10, 152];
+
+export function isPartialFace(landmarks: Float32Array, margem: number): boolean {
+  for (const i of PONTOS_ESSENCIAIS) {
+    const x = landmarks[i * 3] ?? -1;
+    const y = landmarks[i * 3 + 1] ?? -1;
+    if (x < margem || x > 1 - margem || y < margem || y > 1 - margem) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function faceBoxNormalized(landmarks: Float32Array): { minX: number; minY: number; maxX: number; maxY: number } {
+  let minX = 1;
+  let minY = 1;
+  let maxX = 0;
+  let maxY = 0;
+  for (let i = 0; i < 468; i++) {
+    const x = landmarks[i * 3] ?? 0;
+    const y = landmarks[i * 3 + 1] ?? 0;
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+  }
+  return { minX, minY, maxX, maxY };
+}

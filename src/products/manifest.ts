@@ -10,6 +10,7 @@ export interface ProductManifest {
   dimensionsSource: DimensionsSource;
   dimensionsNote?: string;
   provisionalFields?: string[];
+  provisionalGeometry?: Record<string, { status: string; source?: string; note?: string; params?: string[] }>;
   dimensionsMm?: Record<string, number>;
   tolerancesMm?: Record<string, number>;
   anchoring: { origin: string; nodes: Record<string, string> };

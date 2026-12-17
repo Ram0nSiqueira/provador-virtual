@@ -32,7 +32,7 @@ async function start(): Promise<void> {
   const botao = el<HTMLButtonElement>('btn-permitir');
   botao.disabled = true;
   try {
-    const { startSession } = await import('./spike/session');
+    const { startSession } = await import('./app/session');
     await startSession();
   } catch (erro) {
     console.error(erro);

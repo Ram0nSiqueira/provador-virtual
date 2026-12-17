@@ -27,8 +27,26 @@
     "generation.params.templeBendStartRatio",
     "generation.params.templeBendDeg",
     "generation.params.pantoscopicDeg",
-    "materials.lenses.transmittance"
+    "materials.lenses.transmittance",
+    "geometry.temples"
   ],
+  "provisionalGeometry": {
+    "temples": {
+      "status": "provisional",
+      "source": "paramétrica, inspirada em images/lateral-45.jpg",
+      "note": "Hastes PROVISÓRIAS: a foto de 45° pode ser de outro modelo. Substituir quando houver foto lateral e medidas do produto.",
+      "params": [
+        "templeLengthMm",
+        "templeThicknessMm",
+        "templeHeightRatio",
+        "templeMidHeightMm",
+        "templeTipHeightMm",
+        "templeBendStartRatio",
+        "templeBendDeg",
+        "pantoscopicDeg"
+      ]
+    }
+  },
   "dimensionsMm": {
     "lensWidth": 49.1,
     "lensHeight": 31.8,

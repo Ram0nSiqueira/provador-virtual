@@ -1,6 +1,6 @@
 # ADR 0010 — Gerador 3D e modelo preliminar do produto 1
 
-Data: 17/12/2026 · Status: proposto (aguarda aprovação visual do dono)
+Data: 17/12/2026 · Status: aceito pelo dono em 17/12/2026 para testes de RA (fidelidade física não declarada)
 
 ## Contexto
 
@@ -60,3 +60,11 @@ Com as medidas reais: preencher o manifesto com `dimensionsSource: "measured"`, 
 
 - `validate:glb`: medidas do GLB contra o manifesto (todas dentro da tolerância), nós obrigatórios, 9.602 triângulos (limite 30 mil), 196 KB (limite 1,5 MB), sem texturas, glTF Validator sem erros nem avisos.
 - IoU frontal (silhueta 3D projetada × foto): 0,989 na metade usada e 0,914 na outra metade, que está cortada na borda e tem perspectiva. Meta ≥ 0,95.
+
+## Decisão do dono (17/12/2026)
+
+- A foto frontal continua como referência principal da frente, das lentes e da ponte.
+- A foto de 45° serve **provisoriamente** de referência para as hastes, mesmo sem confirmar que é o mesmo modelo.
+- A geometria das hastes fica marcada como provisória no manifesto (`provisionalGeometry.temples`) e pode ser trocada só mudando parâmetros.
+- Objetivo desta etapa: validar a tecnologia e o comportamento do óculos no rosto, não declarar fidelidade física.
+- A Fase 3 começa em paralelo.

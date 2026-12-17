@@ -99,7 +99,15 @@ async function main(): Promise<void> {
     dimensionsSource: 'provisional',
     dimensionsNote:
       'Medidas PROVISÓRIAS. Sem medida física nem objeto de referência na foto: a escala vem da largura frontal assumida (frontWidthMm). As proporções vêm da foto frontal. Não usar como dimensão real.',
-    provisionalFields: ['dimensionsMm.*', ...provisionalParams.map((p) => `generation.params.${p}`), 'materials.lenses.transmittance'],
+    provisionalFields: ['dimensionsMm.*', ...provisionalParams.map((p) => `generation.params.${p}`), 'materials.lenses.transmittance', 'geometry.temples'],
+    provisionalGeometry: {
+      temples: {
+        status: 'provisional',
+        source: nomeLateral === null ? 'paramétrica (valores típicos)' : `paramétrica, inspirada em images/${nomeLateral}`,
+        note: 'Hastes PROVISÓRIAS: a foto de 45° pode ser de outro modelo. Substituir quando houver foto lateral e medidas do produto.',
+        params: ['templeLengthMm', 'templeThicknessMm', 'templeHeightRatio', 'templeMidHeightMm', 'templeTipHeightMm', 'templeBendStartRatio', 'templeBendDeg', 'pantoscopicDeg'],
+      },
+    },
     dimensionsMm,
     tolerancesMm: { default: 0.3, frontWidth: 0.5, templeLength: 1.0, templeReach: 1.0 },
     anchoring: {
