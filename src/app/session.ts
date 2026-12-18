@@ -3,6 +3,7 @@ import { CameraError, isEmbeddedBrowser, openFrontCamera, stopStream } from '../
 import { LightMeter } from '../camera/light';
 import { config, type Delegate } from '../config/config';
 import { eulerYXZDeg, projectToPixels, transformPoint, type EulerDeg } from '../core/matrix';
+import type { Vec3 } from '../core/types';
 import { poseFromMatrix, poseToMatrix } from '../core/quat';
 import { percentile, RollingWindow } from '../core/stats';
 import type { ScaleCalibration, TrackingState } from '../core/types';
@@ -14,17 +15,27 @@ import { isProvisional, validateManifest, type ProductManifest } from '../produc
 import { faceRefs, seatGlasses, type GlassesAnchors, type SeatingResult } from '../products/seating';
 import { QualityManager, TIER_RESOLUTION, type QualityTier } from '../quality/qualityManager';
 import { FaceScene } from '../render/scene';
+import {
+  canonicalCentroid,
+  landmarkCentroidPx,
+  measureAlignment,
+  projectAnchorPoint,
+  RelativeJitter,
+  RIGID_EYE_POINTS,
+  snapToPixel,
+} from '../tracking/alignment';
 import { decideFov, type FovDecision } from '../tracking/autoFov';
 import { faceBoxNormalized, isPartialFace, relativeFaceSize } from '../tracking/faceMetrics';
 import { MediaPipeFaceTracker } from '../tracking/faceTracker';
 import { fitFov, parseObjTriangles, parseObjVertices, type FovSample } from '../tracking/fovFit';
 import { IpdCollector, type IpdRejectReason, type IpdResult } from '../tracking/iris';
-import { PoseFilter } from '../tracking/oneEuro';
+import { OneEuroFilter, PoseFilter } from '../tracking/oneEuro';
 import { TrackingStateMachine } from '../tracking/stateMachine';
 import { msg } from '../ui/messages';
 import { el, setMessage, showError, showScreen } from '../ui/screens';
 
 type CalibPhase = 'fov' | 'iris' | 'pronta';
+type Anchoring = 'matriz' | 'pontos';
 
 const params = new URLSearchParams(location.search);
 const DEBUG = params.get('debug') === '1';
@@ -37,6 +48,12 @@ const ABERTURA_MAX = Number(params.get('abertura')) || null;
 const TIER_INICIAL: QualityTier = Number(params.get('res')) === 640 ? 'baixo' : 'medio';
 const BASE = import.meta.env.BASE_URL;
 const PONTE = 168;
+const ANCORA_INICIAL: Anchoring = params.get('ancora') === 'pontos' ? 'pontos' : 'matriz';
+const EXPOSICAO_ADAPTATIVA = params.get('exposicao') !== '0';
+
+function median(v: number[]): number | null {
+  return v.length === 0 ? null : percentile(v, 50);
+}
 
 function since(nome: string): number | null {
   const inicio = performance.getEntriesByName('tryon:toque')[0];
@@ -113,6 +130,16 @@ class Session {
   private readonly janelaPonteX = new RollingWindow(1000);
   private readonly janelaPonteY = new RollingWindow(1000);
   private readonly janelaRotacao = new RollingWindow(1000);
+  private readonly tremorRelativo: Record<Anchoring, RelativeJitter> = { matriz: new RelativeJitter(1000), pontos: new RelativeJitter(1000) };
+  private ancoragem: Anchoring = ANCORA_INICIAL;
+  private readonly filtroPontoX = new OneEuroFilter(config.anchoring.pointFilter);
+  private readonly filtroPontoY = new OneEuroFilter(config.anchoring.pointFilter);
+  private centroideCanonico: Vec3 = { x: 0, y: 0, z: 0 };
+  private pontosProduto: { bridge: Vec3; lensA: Vec3; lensB: Vec3 } | null = null;
+  private readonly alinhamentoLateral: number[] = [];
+  private readonly alinhamentoAssimetria: number[] = [];
+  private exposicao = 1;
+  private ultimaExposicaoT = 0;
 
   private readonly maquina = new TrackingStateMachine(config.stateMachine);
   private readonly filtro = new PoseFilter({ ...config.filters });
@@ -218,6 +245,7 @@ class Session {
     this.canonical = parseObjVertices(textoMalha);
     this.ipdCanonica = canonicalIpdMm(this.canonical);
     this.refsRosto = faceRefs(this.canonical);
+    this.centroideCanonico = canonicalCentroid(this.canonical, RIGID_EYE_POINTS);
     this.calibracao = makeCalibration('aproximado', config.calibration.defaultIpdMm, this.ipdCanonica, [], 0);
     this.video.srcObject = this.stream;
     await this.video.play();
@@ -231,7 +259,7 @@ class Session {
       verticalFovDeg: this.fovAtual,
       nearCm: config.render.nearCm,
       farCm: config.render.farCm,
-      maxPixelRatio: config.render.maxPixelRatio,
+      maxPixelRatio: config.render.pixelRatioByTier[TIER_INICIAL],
       debug: DEBUG && params.get('malha') === '1',
       headOccluder: config.headOccluder,
       earOccluder: params.get('orelhas') === '0' ? null : config.earOccluder,
@@ -283,6 +311,12 @@ class Session {
     showError(msg.erro.carregar, '', msg.tentarDeNovo, recomecar);
   }
 
+  private resetFilters(): void {
+    this.filtro.reset();
+    this.filtroPontoX.reset();
+    this.filtroPontoY.reset();
+  }
+
   private waitForVideoSize(): Promise<void> {
     if (this.video.videoWidth > 0) return Promise.resolve();
     return new Promise((resolve) => {
@@ -294,7 +328,7 @@ class Session {
     if (this.scene === null || this.video.videoWidth === 0) return;
     const rect = this.canvas.getBoundingClientRect();
     this.scene.resize(rect.width, rect.height, this.video.videoWidth, this.video.videoHeight);
-    this.filtro.reset();
+    this.resetFilters();
   }
 
   private schedule(): void {
@@ -344,17 +378,27 @@ class Session {
     const saida = this.maquina.update(valido, agora);
     this.estado = saida.state;
     if (this.estado === 'tracking') mark('tryon:primeiro-rosto');
-    if (saida.resetFilter) this.filtro.reset();
+    if (saida.resetFilter) this.resetFilters();
 
     if (rosto !== null && valido && saida.usePose) {
       const pose = this.filtro.filter(poseFromMatrix(rosto.faceMatrix), agora / 1000);
       if (this.filtro.lastEvent === 'outlier') this.quadrosOutlier++;
       poseToMatrix(pose, this.matrizFiltrada);
+      const w = rosto.imageWidth;
+      const h = rosto.imageHeight;
+      const observado = landmarkCentroidPx(rosto.landmarks, RIGID_EYE_POINTS, w, h);
+      if (this.ancoragem === 'pontos') {
+        const alvo = { x: this.filtroPontoX.filter(observado.x, agora / 1000), y: this.filtroPontoY.filter(observado.y, agora / 1000) };
+        snapToPixel(this.matrizFiltrada, this.centroideCanonico, alvo, this.fovAtual, w, h);
+      }
       this.temMatriz = true;
       this.updateAngles(agora);
       this.updateJitter(agora);
+      this.updateRelativeJitter(agora, observado, w, h);
+      this.updateAlignment(rosto.landmarks, w, h);
       this.tamanhoRosto = relativeFaceSize(rosto.landmarks, rosto.imageWidth, rosto.imageHeight);
       this.luz.sample(this.video, faceBoxNormalized(rosto.landmarks), agora);
+      this.updateExposure(agora);
       if (this.estado === 'tracking') this.calibrate(rosto.landmarks, rosto.faceMatrix, rosto.imageWidth, rosto.imageHeight, agora);
       this.gravador.addFrame(agora, rosto.landmarks, rosto.faceMatrix);
     }
@@ -423,6 +467,61 @@ class Session {
     }
   }
 
+  private updateRelativeJitter(agora: number, observado: { x: number; y: number }, w: number, h: number): void {
+    const tremor = this.tremorRelativo[this.ancoragem];
+    if (this.velocidadeAngular >= config.anchoring.stillMaxDegPerS) {
+      tremor.clear();
+      return;
+    }
+    const p = projectAnchorPoint(this.matrizFiltrada, this.centroideCanonico, this.fovAtual, w, h);
+    const para720 = 720 / Math.min(w, h);
+    tremor.push(agora, (p.x - observado.x) * para720, (p.y - observado.y) * para720);
+  }
+
+  private updateAlignment(landmarks: Float32Array, w: number, h: number): void {
+    const pp = this.pontosProduto;
+    if (pp === null || this.estado !== 'tracking') return;
+    if (Math.abs(this.euler.yaw) > config.alignment.frontalMaxYawDeg || Math.abs(this.euler.pitch) > config.alignment.frontalMaxPitchDeg) return;
+    const lm = (i: number) => ({ x: (landmarks[i * 3] ?? 0) * w, y: (landmarks[i * 3 + 1] ?? 0) * h });
+    const proj = (p: Vec3) => projectAnchorPoint(this.matrizFiltrada, p, this.fovAtual, w, h);
+    const r = measureAlignment({
+      bridgePx: proj(pp.bridge),
+      noseTopPx: lm(168),
+      noseLowPx: lm(6),
+      lensAPx: proj(pp.lensA),
+      lensBPx: proj(pp.lensB),
+      pupilAPx: lm(468),
+      pupilBPx: lm(473),
+      ipdMm: this.calibracao.ipdMm,
+    });
+    if (r === null) return;
+    if (this.alinhamentoLateral.length >= config.alignment.maxSamples) {
+      this.alinhamentoLateral.shift();
+      this.alinhamentoAssimetria.shift();
+    }
+    this.alinhamentoLateral.push(r.lateralMm);
+    this.alinhamentoAssimetria.push(r.lensAsymmetryMm);
+  }
+
+  private updateExposure(agora: number): void {
+    if (!EXPOSICAO_ADAPTATIVA || this.luz.value === null || this.scene === null) return;
+    const { min, max, refFaceLuminance, timeConstantS } = config.exposure;
+    const alvo = Math.min(max, Math.max(min, this.luz.value / refFaceLuminance));
+    const dt = this.ultimaExposicaoT > 0 ? (agora - this.ultimaExposicaoT) / 1000 : 1;
+    this.ultimaExposicaoT = agora;
+    this.exposicao += (alvo - this.exposicao) * (1 - Math.exp(-dt / timeConstantS));
+    this.scene.setExposure(this.exposicao);
+  }
+
+  private toggleAnchoring(): void {
+    this.ancoragem = this.ancoragem === 'matriz' ? 'pontos' : 'matriz';
+    this.resetFilters();
+    this.tremorRelativo[this.ancoragem].resetHistory();
+    this.alinhamentoLateral.length = 0;
+    this.alinhamentoAssimetria.length = 0;
+    this.notice(`Âncora: ${this.ancoragem}`);
+  }
+
   private calibrate(landmarks: Float32Array, matrizBruta: Float32Array, w: number, h: number, agora: number): void {
     if (this.fase === 'fov') {
       this.amostrasFov.push({ landmarks: landmarks.slice(), matrixColumnMajor: matrizBruta.slice(), width: w, height: h });
@@ -483,6 +582,9 @@ class Session {
       warnSplayDeg: this.manifesto?.fit?.templeSpreadWarnDeg ?? config.seating.warnSplayDeg,
     });
     this.scene.applySeating(this.assento, this.anchors);
+    this.pontosProduto = this.scene.productPointsInAnchor();
+    this.alinhamentoLateral.length = 0;
+    this.alinhamentoAssimetria.length = 0;
   }
 
   private async applyTier(tier: QualityTier): Promise<void> {
@@ -493,10 +595,11 @@ class Session {
     try {
       await track.applyConstraints({ width: { ideal: alvo.width }, height: { ideal: alvo.height } });
       this.ultimaTrocaResolucao = `${tier} (${alvo.width}×${alvo.height}) às ${new Date().toLocaleTimeString()}`;
+      this.scene?.setPixelRatio(config.render.pixelRatioByTier[tier]);
     } catch (erro) {
       this.ultimaTrocaResolucao = `falhou: ${erro instanceof Error ? erro.message : String(erro)}`;
     } finally {
-      this.filtro.reset();
+      this.resetFilters();
       this.trocandoResolucao = false;
     }
   }
@@ -541,6 +644,7 @@ class Session {
         },
       },
       { label: 'Números', onClick: () => this.rotulos?.toggle() },
+      { label: 'Trocar âncora', onClick: () => this.toggleAnchoring() },
       {
         label: 'Gravar 10 s',
         onClick: () => {
@@ -584,8 +688,33 @@ class Session {
     };
   }
 
+  private phase4Stats() {
+    const tremor = (m: Anchoring) => ({
+      agoraPx720: round(this.tremorRelativo[m].rms(), 2),
+      medianaPx720: round(this.tremorRelativo[m].historyMedian(), 2),
+      segundosMedidos: this.tremorRelativo[m].historyCount,
+    });
+    const lateral = this.alinhamentoLateral;
+    const assim = this.alinhamentoAssimetria;
+    return {
+      ancora: this.ancoragem,
+      tremorRelativo: { matriz: tremor('matriz'), pontos: tremor('pontos') },
+      alinhamento: {
+        escala: this.calibracao.level,
+        amostrasFrontais: lateral.length,
+        ponteLateralMmP50: round(median(lateral), 2),
+        ponteLateralMmP90: round(lateral.length === 0 ? null : percentile(lateral, 90), 2),
+        assimetriaLentesMmP50: round(median(assim), 2),
+        assimetriaLentesMmP90: round(assim.length === 0 ? null : percentile(assim, 90), 2),
+      },
+      exposicao: EXPOSICAO_ADAPTATIVA ? round(this.exposicao, 2) : 'desligada',
+      pixelRatio: config.render.pixelRatioByTier[this.qualidade.tier],
+    };
+  }
+
   private panelText(): string {
     const s = this.stats();
+    const f4 = this.phase4Stats();
     const c = this.calibracao;
     const a = this.assento;
     const q = this.qualidade.lastWindow;
@@ -594,6 +723,8 @@ class Session {
       `FPS ${s.fpsP50} | frame p95 ${s.frameMsP95} | IA ${s.inferenciaMsP50}/${s.inferenciaMsP95} | trabalho p90 ${s.trabalhoMsP90} ms`,
       `Estado ${this.estado}${this.parcial ? ' (parcial)' : ''} | giro ${round(this.euler.yaw)}° incl ${round(this.euler.pitch)}° rol ${round(this.euler.roll)}°`,
       `Tremor (celular apoiado): ${s.jitterPx720 ?? '—'} px720 | ${s.jitterRotDeg ?? '—'}° | outliers ${this.quadrosOutlier}`,
+      `Âncora ${f4.ancora} | tremor óculos×rosto: matriz ${f4.tremorRelativo.matriz.medianaPx720 ?? '—'} (${f4.tremorRelativo.matriz.segundosMedidos} s), pontos ${f4.tremorRelativo.pontos.medianaPx720 ?? '—'} (${f4.tremorRelativo.pontos.segundosMedidos} s) px720`,
+      `Alinhamento frontal (escala ${f4.alinhamento.escala}): ponte ${f4.alinhamento.ponteLateralMmP50 ?? '—'} mm | lentes ${f4.alinhamento.assimetriaLentesMmP50 ?? '—'} mm | ${f4.alinhamento.amostrasFrontais} amostras | exposição ${f4.exposicao}`,
       `FOV ${round(this.fovAtual)}° ${this.decisaoFov === null ? (this.fase === 'fov' ? `(medindo ${this.amostrasFov.length}/${config.autoFov.frames})` : '(fixa)') : `(${this.decisaoFov.source}: ${this.decisaoFov.reason})`}`,
       `Escala: ${c.level} | DP ${round(c.ipdMm)} mm | s ${round(c.scaleS, 3)} | k ${round(this.ks.length > 0 ? percentile(this.ks, 50) : null, 3)} | DP de referência: ${DP_INFORMADA === null ? 'desconhecida' : `${DP_INFORMADA} mm (informada)`}`,
       this.fase === 'iris'
@@ -623,6 +754,7 @@ class Session {
         caiuParaCpu: this.tracker.fellBackToCpu,
         tempos: { cameraMs: since('tryon:camera'), iaMs: since('tryon:ia'), glbMs: since('tryon:glb'), primeiroRostoMs: since('tryon:primeiro-rosto') },
         desempenho: this.stats(),
+        fase4: this.phase4Stats(),
         janelaQualidade: this.qualidade.lastWindow,
         estado: this.estado,
         outliers: this.quadrosOutlier,
@@ -674,7 +806,7 @@ class Session {
       return;
     }
     window.clearTimeout(this.timerOculto);
-    this.filtro.reset();
+    this.resetFilters();
     if (this.stream !== null) {
       this.rodando = true;
       void this.requestWakeLock();

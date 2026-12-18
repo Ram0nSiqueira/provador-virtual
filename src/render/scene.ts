@@ -272,6 +272,30 @@ export class FaceScene {
     }
   }
 
+  productPointsInAnchor(): { bridge: THREE.Vector3; lensA: THREE.Vector3; lensB: THREE.Vector3 } | null {
+    if (this.produto === null) return null;
+    this.ancora.updateMatrixWorld(true);
+    const local = (nome: string, caixa: boolean): THREE.Vector3 | null => {
+      const no = this.produto?.getObjectByName(nome);
+      if (no === undefined) return null;
+      const mundo = caixa ? new THREE.Box3().setFromObject(no).getCenter(new THREE.Vector3()) : no.getWorldPosition(new THREE.Vector3());
+      return this.ancora.worldToLocal(mundo);
+    };
+    const bridge = local('nose_rest', false);
+    const lensA = local('lens_left', true);
+    const lensB = local('lens_right', true);
+    if (bridge === null || lensA === null || lensB === null) return null;
+    return { bridge, lensA, lensB };
+  }
+
+  setExposure(e: number): void {
+    this.renderer.toneMappingExposure = e;
+  }
+
+  setPixelRatio(max: number): void {
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, max));
+  }
+
   setOpacity(o: number): void {
     if (o === this.opacidade) return;
     this.opacidade = o;

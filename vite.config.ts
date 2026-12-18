@@ -57,6 +57,7 @@ export default defineConfig({
         'src/tracking/oneEuro.ts',
         'src/tracking/stateMachine.ts',
         'src/tracking/autoFov.ts',
+        'src/tracking/alignment.ts',
         'src/calibration/**/*.ts',
         'src/quality/**/*.ts',
         'src/products/**/*.ts',

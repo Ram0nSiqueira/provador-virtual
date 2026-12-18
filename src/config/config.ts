@@ -19,6 +19,21 @@ export const config = {
     maxJumpDeg: 25,
     acceptAfter: 3,
   },
+  anchoring: {
+    pointFilter: { minCutoff: 1.0, beta: 0.005, dCutoff: 1 },
+    stillMaxDegPerS: 5,
+  },
+  alignment: {
+    frontalMaxYawDeg: 5,
+    frontalMaxPitchDeg: 10,
+    maxSamples: 3000,
+  },
+  exposure: {
+    min: 0.6,
+    max: 1.4,
+    refFaceLuminance: 110,
+    timeConstantS: 1,
+  },
   stateMachine: {
     framesToAcquire: 5,
     lostGraceMs: 200,
@@ -92,6 +107,7 @@ export const config = {
     nearCm: 1,
     farCm: 10_000,
     maxPixelRatio: 2,
+    pixelRatioByTier: { baixo: 1, medio: 1.5 },
   },
   debug: {
     statsWindowMs: 10_000,
