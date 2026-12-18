@@ -22,6 +22,7 @@ export const config = {
   anchoring: {
     pointFilter: { minCutoff: 1.0, beta: 0.005, dCutoff: 1 },
     stillMaxDegPerS: 5,
+    compareSegmentS: 15,
   },
   alignment: {
     frontalMaxYawDeg: 5,

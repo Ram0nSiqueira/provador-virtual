@@ -139,6 +139,8 @@ class Session {
   private readonly alinhamentoLateral: number[] = [];
   private readonly alinhamentoAssimetria: number[] = [];
   private exposicao = 1;
+  private timerComparacao: number | undefined;
+  private comparacaoAncora: unknown = null;
   private ultimaExposicaoT = 0;
 
   private readonly maquina = new TrackingStateMachine(config.stateMachine);
@@ -515,6 +517,50 @@ class Session {
     this.scene.setExposure(this.exposicao);
   }
 
+  private frameWarning(): string {
+    if (this.assento?.narrowFrameWarning !== true) return '';
+    const pendente = this.calibracao.level === 'aproximado' ? ' (escala aproximada, aguardando medição)' : '';
+    return ` ⚠ armação possivelmente estreita para este rosto${pendente}`;
+  }
+
+  private compareAnchors(): void {
+    if (this.timerComparacao !== undefined) return;
+    const segmento = config.anchoring.compareSegmentS;
+    const resultado: Partial<Record<Anchoring, { medianaPx720: number | null; segundosMedidos: number }>> = {};
+    const fases: Anchoring[] = ['matriz', 'pontos'];
+    let fase = 0;
+    let restante = segmento;
+    const iniciar = (m: Anchoring) => {
+      this.ancoragem = m;
+      this.resetFilters();
+      this.tremorRelativo[m].resetHistory();
+    };
+    iniciar('matriz');
+    this.comparacaoAncora = null;
+    this.timerComparacao = window.setInterval(() => {
+      const atual = fases[fase] ?? 'matriz';
+      restante--;
+      this.notice(`Comparando âncoras: ${atual} (${restante} s). Fique de frente, sem tocar na tela.`, 1500);
+      if (restante > 0) return;
+      resultado[atual] = { medianaPx720: round(this.tremorRelativo[atual].historyMedian(), 2), segundosMedidos: this.tremorRelativo[atual].historyCount };
+      fase++;
+      const proxima = fases[fase];
+      if (proxima !== undefined) {
+        iniciar(proxima);
+        restante = segmento;
+        return;
+      }
+      window.clearInterval(this.timerComparacao);
+      this.timerComparacao = undefined;
+      const m = resultado.matriz?.medianaPx720 ?? null;
+      const p = resultado.pontos?.medianaPx720 ?? null;
+      const melhor = m === null || p === null ? null : m <= p ? 'matriz' : 'pontos';
+      this.comparacaoAncora = { data: new Date().toISOString(), matriz: resultado.matriz ?? null, pontos: resultado.pontos ?? null, menorTremor: melhor };
+      iniciar(ANCORA_INICIAL);
+      this.notice(`Tremor óculos×rosto: matriz ${m ?? '—'} px, pontos ${p ?? '—'} px. Toque em Relatório.`, 8000);
+    }, 1000);
+  }
+
   private toggleAnchoring(): void {
     this.ancoragem = this.ancoragem === 'matriz' ? 'pontos' : 'matriz';
     this.resetFilters();
@@ -647,6 +693,7 @@ class Session {
       },
       { label: 'Números', onClick: () => this.rotulos?.toggle() },
       { label: 'Trocar âncora', onClick: () => this.toggleAnchoring() },
+      { label: 'Comparar âncoras (30 s)', onClick: () => this.compareAnchors() },
       {
         label: 'Gravar 10 s',
         onClick: () => {
@@ -671,7 +718,7 @@ class Session {
   private panelSummary(): string {
     const s = this.stats();
     const a = this.assento;
-    const abertura = a === null ? '' : ` | hastes ${round(a.splayLeftDeg)}°${a.narrowFrameWarning ? ' ⚠ armação possivelmente estreita para este rosto' : ''}`;
+    const abertura = a === null ? '' : ` | hastes ${round(a.splayLeftDeg)}°${this.frameWarning()}`;
     return `${s.fpsP50 ?? '—'} fps | ${this.estado} | ${this.calibracao.level} s ${round(this.calibracao.scaleS, 2)}${abertura}`;
   }
 
@@ -700,6 +747,7 @@ class Session {
     const assim = this.alinhamentoAssimetria;
     return {
       ancora: this.ancoragem,
+      comparacaoAncora: this.comparacaoAncora,
       tremorRelativo: { matriz: tremor('matriz'), pontos: tremor('pontos') },
       alinhamento: {
         escala: this.calibracao.level,
@@ -726,6 +774,7 @@ class Session {
       `Estado ${this.estado}${this.parcial ? ' (parcial)' : ''} | giro ${round(this.euler.yaw)}° incl ${round(this.euler.pitch)}° rol ${round(this.euler.roll)}°`,
       `Tremor (celular apoiado): ${s.jitterPx720 ?? '—'} px720 | ${s.jitterRotDeg ?? '—'}° | outliers ${this.quadrosOutlier}`,
       `Âncora ${f4.ancora} | tremor óculos×rosto: matriz ${f4.tremorRelativo.matriz.medianaPx720 ?? '—'} (${f4.tremorRelativo.matriz.segundosMedidos} s), pontos ${f4.tremorRelativo.pontos.medianaPx720 ?? '—'} (${f4.tremorRelativo.pontos.segundosMedidos} s) px720`,
+      `Comparação: ${this.comparacaoAncora === null ? (this.timerComparacao === undefined ? 'não feita' : 'em andamento') : JSON.stringify(this.comparacaoAncora)}`,
       `Alinhamento frontal (escala ${f4.alinhamento.escala}): ponte ${f4.alinhamento.ponteLateralMmP50 ?? '—'} mm | lentes ${f4.alinhamento.assimetriaLentesMmP50 ?? '—'} mm | ${f4.alinhamento.amostrasFrontais} amostras | exposição ${f4.exposicao}`,
       `FOV ${round(this.fovAtual)}° ${this.decisaoFov === null ? (this.fase === 'fov' ? `(medindo ${this.amostrasFov.length}/${config.autoFov.frames})` : '(fixa)') : `(${this.decisaoFov.source}: ${this.decisaoFov.reason})`}`,
       `Escala: ${c.level} | DP ${round(c.ipdMm)} mm | s ${round(c.scaleS, 3)} | k ${round(this.ks.length > 0 ? percentile(this.ks, 50) : null, 3)} | DP de referência: ${DP_INFORMADA === null ? 'desconhecida' : `${DP_INFORMADA} mm (informada)`}`,
@@ -734,7 +783,7 @@ class Session {
         : `Íris: ${this.resultadoIris === null ? '—' : `${round(this.resultadoIris.medianMm)} mm, MAD ${round(this.resultadoIris.madRatio * 100, 2)}%, ${this.resultadoIris.samples} amostras`}`,
       a === null
         ? `Produto: ${this.manifesto === null ? 'armação de teste' : 'erro ao carregar'}`
-        : `Produto ${this.manifesto?.sku}${this.manifesto !== null && isProvisional(this.manifesto) ? ' (PROVISÓRIO)' : ''} | incl ${round(a.pitchDeg)}° | abertura ${round(a.splayLeftDeg)}°${a.splayLimited ? ` (precisa ${round(a.splayNeededDeg)}°, acima do limite!)` : ''}${a.narrowFrameWarning ? ' ⚠ armação possivelmente estreita para este rosto' : ''} | vértice ${round(a.vertexDistanceMm)} mm`,
+        : `Produto ${this.manifesto?.sku}${this.manifesto !== null && isProvisional(this.manifesto) ? ' (PROVISÓRIO)' : ''} | incl ${round(a.pitchDeg)}° | abertura ${round(a.splayLeftDeg)}°${a.splayLimited ? ` (precisa ${round(a.splayNeededDeg)}°, acima do limite!)` : ''}${this.frameWarning()} | vértice ${round(a.vertexDistanceMm)} mm`,
       `Luz ${round(this.luz.value, 0) ?? '—'} | rosto ${round(this.tamanhoRosto * 100)}% da largura | janela p90 ${round(q?.p90Ms)} ms, ${round((q?.processedRatio ?? 0) * 100)}%`,
       `Res: ${this.ultimaTrocaResolucao ?? 'sem trocas'} | Rede: ${this.rede.report().origens.length} origem, CSP ${this.rede.report().bloqueiosCsp.length}`,
       `Tempos: câmera ${since('tryon:camera')} | IA ${since('tryon:ia')} | GLB ${since('tryon:glb')} | 1º rosto ${since('tryon:primeiro-rosto')} ms`,
@@ -845,6 +894,8 @@ class Session {
     this.maquina.stop();
     window.clearTimeout(this.timerOculto);
     window.clearInterval(this.timerPainel);
+    window.clearInterval(this.timerComparacao);
+    this.timerComparacao = undefined;
     window.removeEventListener('resize', this.aoRedimensionar);
     this.video.removeEventListener('resize', this.aoRedimensionar);
     document.removeEventListener('visibilitychange', this.aoMudarVisibilidade);

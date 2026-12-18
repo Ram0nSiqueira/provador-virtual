@@ -17,6 +17,9 @@ Gate da Fase 3 aprovado pelo dono em 18/12, com a validação da DP em mm penden
 4. **Exposição adaptativa (13.4).** Exposição do tone mapping = luminância do rosto ÷ 110, limitada a 0,6–1,4, suavizada com constante de 1 s. Só afeta o óculos (o vídeo não passa por tone mapping). `?exposicao=0` desliga para comparar. 110 é valor inicial e pode mudar com o teste visual.
 5. **Pixel ratio por tier (15.2).** Médio 1,5, baixo 1 (antes era 2 fixo). O MSAA continua ligado nos dois tiers: no WebGL ele só é escolhido na criação do contexto, e recriar o contexto no meio da sessão custaria um piscar e recarregar tudo. Lentes no tier médio: transparência + reflexo PBR (que já tem Fresnel); transmission fica para um tier alto, se for criado.
 
+6. **Comparação automática das âncoras.** Botão "Comparar âncoras (30 s)": 15 s em `matriz`, 15 s em `pontos`, mostra os dois tremores na tela e grava em `fase4.comparacaoAncora` no relatório. Depois volta para a âncora padrão.
+7. **Aviso de armação estreita com escala aproximada.** A regra do dono (aviso acima de 10°) continua igual. Enquanto a escala ainda é "aproximado" (DP padrão), o aviso ganha o complemento "(escala aproximada, aguardando medição)", porque no teste de 18/12 ~5% de escala mudou ~5° de abertura.
+
 ## Pendente (não decidido aqui)
 
 - Captura de foto continua [FUTURO] (13.5).

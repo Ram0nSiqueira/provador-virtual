@@ -6,10 +6,10 @@ Se o painel sumir, toque no meio da tela. Para ver os números, toque na barrinh
 
 ## 1. Tremor com o celular na mão (A/B da âncora)
 
-1. Segure o celular normalmente, de frente, por uns 15 s (pode mexer um pouco a mão, sem virar a cabeça).
-2. Toque em "Trocar âncora" e repita por mais 15 s.
-3. A linha "tremor óculos×rosto" mostra os dois modos. Menor é melhor.
-4. Diga qual dos dois pareceu mais "grudado" no rosto.
+1. Espere o selo mudar para "Tamanho estimado".
+2. Toque em "Comparar âncoras (30 s)" e fique de frente, segurando o celular normalmente, sem tocar na tela.
+3. No fim aparece o tremor dos dois modos (menor é melhor). Toque em "Relatório".
+4. Diga também qual dos dois pareceu mais "grudado" no rosto.
 
 ## 2. Alinhamento
 
