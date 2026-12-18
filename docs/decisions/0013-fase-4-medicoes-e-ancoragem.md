@@ -1,6 +1,6 @@
 # ADR 0013 — Fase 4: medições de encaixe, âncora por pontos, exposição e tiers
 
-Data: 18/12/2026 · Status: proposto (aguardando os números do iPhone)
+Data: 18/12/2026 · Status: aceito, com a âncora `matriz` como padrão
 
 ## Contexto
 
@@ -25,3 +25,12 @@ Gate da Fase 3 aprovado pelo dono em 18/12, com a validação da DP em mm penden
 - Captura de foto continua [FUTURO] (13.5).
 - Sombra de contato só com aprovação visual.
 - Fidelidade dimensional (18.4) depende das medidas do produto e de uma DP medida (ADR 0012).
+
+## Resultado da comparação (18/12, iPhone 13, celular na mão, 14 s por modo)
+
+| Âncora | Tremor óculos×rosto (mediana) |
+| --- | --- |
+| matriz | 0,26 px720 |
+| pontos | 0,23 px720 |
+
+A diferença (0,03 px) é bem menor que um pixel e não aparece a olho. Os dois modos ficam muito abaixo de 1 px. O padrão continua `matriz`: é o que foi validado na Fase 3, tem menos peças, e o filtro 2D do modo `pontos` ainda não foi testado em movimento rápido. O modo `pontos` continua disponível (`?ancora=pontos` e botão) para o protocolo de movimentos.
