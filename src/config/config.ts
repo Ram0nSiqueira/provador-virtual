@@ -3,7 +3,7 @@ export type Delegate = 'GPU' | 'CPU';
 export const config = {
   tracking: {
     delegate: 'GPU' as Delegate,
-    numFaces: 1,
+    numFaces: 2,
     minFaceDetectionConfidence: 0.5,
     minFacePresenceConfidence: 0.5,
     minTrackingConfidence: 0.5,
@@ -71,6 +71,7 @@ export const config = {
     radii: [0.9, 3.0, 1.6] as const,
   },
   quality: {
+    weakCores: 2,
     windowMs: 2000,
     downP90Ms: 40,
     downWindows: 2,
@@ -83,8 +84,10 @@ export const config = {
     partialMargin: 0.02,
     lightSampleMs: 250,
     minFaceLuminance: 60,
-    minFaceSize: 0.18,
-    maxFaceSize: 0.55,
+    minFaceSize: 0.16,
+    maxFaceSize: 0.6,
+    centerMaxOffset: 0.22,
+    guidanceDelayMs: 600,
   },
   calibration: {
     irisDiameterMm: 11.7,

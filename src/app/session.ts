@@ -32,7 +32,7 @@ import { IpdCollector, type IpdRejectReason, type IpdResult } from '../tracking/
 import { OneEuroFilter, PoseFilter } from '../tracking/oneEuro';
 import { TrackingStateMachine } from '../tracking/stateMachine';
 import { msg } from '../ui/messages';
-import { el, setMessage, showError, showScreen } from '../ui/screens';
+import { announce, el, setMessage, showError, showScreen } from '../ui/screens';
 
 type CalibPhase = 'fov' | 'iris' | 'pronta';
 type Anchoring = 'matriz' | 'pontos';
@@ -45,7 +45,28 @@ const DP_INFORMADA = Number(params.get('dp')) || null;
 const SKU = params.get('sku');
 const SEM_PRODUTO = params.get('produto') === 'teste';
 const ABERTURA_MAX = Number(params.get('abertura')) || null;
-const TIER_INICIAL: QualityTier = Number(params.get('res')) === 640 ? 'baixo' : 'medio';
+const CHAVE_TIER = 'provador:tier';
+
+function initialTier(): QualityTier {
+  if (params.has('res')) return Number(params.get('res')) === 640 ? 'baixo' : 'medio';
+  try {
+    const salvo = localStorage.getItem(CHAVE_TIER);
+    if (salvo === 'baixo' || salvo === 'medio') return salvo;
+  } catch {
+    // armazenamento indisponível: segue o padrão
+  }
+  return (navigator.hardwareConcurrency ?? 8) <= config.quality.weakCores ? 'baixo' : 'medio';
+}
+
+function saveTier(tier: QualityTier): void {
+  try {
+    localStorage.setItem(CHAVE_TIER, tier);
+  } catch {
+    // armazenamento indisponível
+  }
+}
+
+const TIER_INICIAL: QualityTier = initialTier();
 const BASE = import.meta.env.BASE_URL;
 const PONTE = 168;
 const ANCORA_INICIAL: Anchoring = params.get('ancora') === 'pontos' ? 'pontos' : 'matriz';
@@ -140,6 +161,10 @@ class Session {
   private readonly alinhamentoLateral: number[] = [];
   private readonly alinhamentoAssimetria: number[] = [];
   private exposicao = 1;
+  private foraDoCentro = false;
+  private mensagemCandidata = '';
+  private mensagemDesde = 0;
+  private estadoAnunciado: TrackingState = 'idle';
   private timerComparacao: number | undefined;
   private comparacaoAncora: unknown = null;
   private ultimaExposicaoT = 0;
@@ -186,6 +211,7 @@ class Session {
       minFaceDetectionConfidence: config.tracking.minFaceDetectionConfidence,
       minFacePresenceConfidence: config.tracking.minFacePresenceConfidence,
       minTrackingConfidence: config.tracking.minTrackingConfidence,
+      numFaces: config.tracking.numFaces,
     });
     if (FOV_FIXA !== null) {
       this.fase = 'iris';
@@ -195,10 +221,12 @@ class Session {
   async start(): Promise<void> {
     this.rede.start();
     this.inicioSessao = performance.now();
-    this.canvas.style.visibility = 'hidden';
+    this.canvas.classList.remove('visivel');
     showScreen('prova');
     el('selo').textContent = BADGE.aproximado;
     el('btn-fechar').onclick = () => this.close();
+    el('btn-cancelar-calibracao').onclick = () => this.cancelIris();
+    el('btn-cancelar-calibracao').hidden = true;
     el('pausa').hidden = true;
     this.contorno.classList.remove('oculto');
     this.maquina.start();
@@ -309,6 +337,10 @@ class Session {
         showError(msg.erro.negada, msg.erro.negadaAjuda, msg.tentarDeNovo, recomecar);
         return;
       }
+      if (erro.kind === 'sem-camera') {
+        showError(msg.erro['sem-camera'], '', msg.voltar, () => showScreen('aviso'));
+        return;
+      }
       showError(msg.erro[erro.kind], '', msg.tentarDeNovo, recomecar);
       return;
     }
@@ -401,7 +433,11 @@ class Session {
       this.updateRelativeJitter(agora, observado, w, h);
       this.updateAlignment(rosto.landmarks, w, h);
       this.tamanhoRosto = relativeFaceSize(rosto.landmarks, rosto.imageWidth, rosto.imageHeight);
-      this.luz.sample(this.video, faceBoxNormalized(rosto.landmarks), agora);
+      const caixa = faceBoxNormalized(rosto.landmarks);
+      this.foraDoCentro =
+        Math.abs((caixa.minX + caixa.maxX) / 2 - 0.5) > config.ui.centerMaxOffset ||
+        Math.abs((caixa.minY + caixa.maxY) / 2 - 0.45) > config.ui.centerMaxOffset;
+      this.luz.sample(this.video, caixa, agora);
       this.updateExposure(agora);
       if (this.estado === 'tracking') this.calibrate(rosto.landmarks, rosto.faceMatrix, rosto.imageWidth, rosto.imageHeight, agora);
       this.gravador.addFrame(agora, rosto.landmarks, rosto.faceMatrix);
@@ -414,8 +450,10 @@ class Session {
     this.rotulos?.draw(rosto?.landmarks ?? null, this.video.videoWidth, this.video.videoHeight);
     this.contorno.classList.toggle('oculto', this.estado === 'tracking');
     this.updateMessage();
+    this.updateAnnouncements();
     this.scene.render();
-    if (this.canvas.style.visibility === 'hidden') this.canvas.style.visibility = 'visible';
+    if (!this.canvas.classList.contains('visivel')) this.canvas.classList.add('visivel');
+    this.updateCancelButton();
 
     const trabalho = performance.now() - inicioTrabalho;
     this.janelaTrabalho.push(agora, trabalho);
@@ -428,21 +466,53 @@ class Session {
     setMessage(texto);
   }
 
+  private guidance(): string {
+    if (this.tracker.faceCount > 1) return msg.umRosto;
+    if (this.parcial) return msg.centralize;
+    if (this.estado === 'searching' || this.estado === 'acquiring' || this.estado === 'lost') return msg.semRosto;
+    if (this.estado !== 'tracking') return '';
+    if (this.tamanhoRosto > 0 && this.tamanhoRosto < config.ui.minFaceSize) return msg.aproxime;
+    if (this.tamanhoRosto > config.ui.maxFaceSize) return msg.afaste;
+    if (this.foraDoCentro) return msg.centralize;
+    if (this.luz.value !== null && this.luz.value < config.ui.minFaceLuminance) return msg.escuro;
+    if (this.fase === 'iris') return msg.calibrando;
+    return '';
+  }
+
   private updateMessage(): void {
-    if (performance.now() < this.avisoAte) return;
-    if (this.estado === 'searching' || this.estado === 'acquiring') {
-      setMessage(msg.semRosto);
-      return;
+    const agora = performance.now();
+    if (agora < this.avisoAte) return;
+    const alvo = this.guidance();
+    if (alvo !== this.mensagemCandidata) {
+      this.mensagemCandidata = alvo;
+      this.mensagemDesde = agora;
     }
-    if (this.fase === 'iris' && this.estado === 'tracking') {
-      setMessage(msg.calibrando);
-      return;
-    }
-    if (this.luz.value !== null && this.luz.value < config.ui.minFaceLuminance) {
-      setMessage(msg.escuro);
-      return;
-    }
-    if (this.estado === 'tracking') setMessage('');
+    if (agora - this.mensagemDesde >= config.ui.guidanceDelayMs) setMessage(alvo);
+  }
+
+  private updateAnnouncements(): void {
+    const anterior = this.estadoAnunciado;
+    if (this.estado === anterior) return;
+    if (this.estado === 'tracking') announce(msg.anuncio.rosto);
+    else if (this.estado === 'searching' && (anterior === 'tracking' || anterior === 'lost')) announce(msg.anuncio.perdido);
+    this.estadoAnunciado = this.estado;
+  }
+
+  private updateCancelButton(): void {
+    const mostrar = this.fase === 'iris' && this.estado === 'tracking' && DP_INFORMADA === null;
+    const botao = el('btn-cancelar-calibracao');
+    if (botao.hidden === mostrar) botao.hidden = !mostrar;
+  }
+
+  private cancelIris(): void {
+    if (this.fase !== 'iris') return;
+    this.fase = 'pronta';
+    this.resultadoIris = this.coletorDp.result();
+    this.calibracao = makeCalibration('aproximado', config.calibration.defaultIpdMm, this.ipdCanonica, this.ks, 0);
+    el('selo').textContent = BADGE[this.calibracao.level];
+    this.reseat();
+    this.updateCancelButton();
+    this.notice(msg.calibracaoCancelada);
   }
 
   private updateAngles(agora: number): void {
@@ -620,7 +690,9 @@ class Session {
       this.calibracao = makeCalibration('aproximado', config.calibration.defaultIpdMm, this.ipdCanonica, this.ks, 0);
     }
     el('selo').textContent = BADGE[this.calibracao.level];
+    if (this.calibracao.level === 'estimado') announce(msg.anuncio.estimado);
     this.reseat();
+    this.updateCancelButton();
   }
 
   private reseat(): void {
@@ -653,6 +725,7 @@ class Session {
     try {
       await track.applyConstraints({ width: { ideal: alvo.width }, height: { ideal: alvo.height } });
       this.ultimaTrocaResolucao = `${tier} (${alvo.width}×${alvo.height}) às ${new Date().toLocaleTimeString()}`;
+      saveTier(tier);
       this.scene?.setPixelRatio(config.render.pixelRatioByTier[tier]);
     } catch (erro) {
       this.ultimaTrocaResolucao = `falhou: ${erro instanceof Error ? erro.message : String(erro)}`;
@@ -923,8 +996,9 @@ class Session {
     this.rotulos = null;
     this.canvas.removeEventListener('click', this.aoTocarTela);
     void this.wakeLock?.release().catch(() => undefined);
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
     this.wakeLock = null;
-    this.canvas.style.visibility = 'hidden';
+    this.canvas.classList.remove('visivel');
     showScreen('aviso');
   }
 }

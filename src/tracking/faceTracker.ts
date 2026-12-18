@@ -11,6 +11,7 @@ export interface FaceTrackerOptions {
   minFaceDetectionConfidence: number;
   minFacePresenceConfidence: number;
   minTrackingConfidence: number;
+  numFaces: number;
 }
 
 const LANDMARK_COUNT = 478;
@@ -31,6 +32,7 @@ export class MediaPipeFaceTracker implements Tracker {
   delegate: Delegate;
   fellBackToCpu = false;
   lastInferenceMs = 0;
+  faceCount = 0;
   gpuError: string | null = null;
 
   constructor(private readonly options: FaceTrackerOptions) {
@@ -56,7 +58,7 @@ export class MediaPipeFaceTracker implements Tracker {
     return FaceLandmarker.createFromOptions(fileset, {
       baseOptions: { modelAssetPath: this.options.modelUrl, delegate },
       runningMode: 'VIDEO',
-      numFaces: 1,
+      numFaces: this.options.numFaces,
       outputFacialTransformationMatrixes: true,
       outputFaceBlendshapes: false,
       minFaceDetectionConfidence: this.options.minFaceDetectionConfidence,
@@ -88,8 +90,20 @@ export class MediaPipeFaceTracker implements Tracker {
     const resultado = this.landmarker.detectForVideo(source, ts);
     this.lastInferenceMs = performance.now() - inicio;
 
-    const pontos = resultado.faceLandmarks[0];
-    const matriz = resultado.facialTransformationMatrixes[0];
+    this.faceCount = resultado.faceLandmarks.length;
+    let escolhido = 0;
+    let maior = -1;
+    resultado.faceLandmarks.forEach((lm, i) => {
+      const a = lm[234];
+      const b = lm[454];
+      const largura = a === undefined || b === undefined ? 0 : Math.abs(a.x - b.x);
+      if (largura > maior) {
+        maior = largura;
+        escolhido = i;
+      }
+    });
+    const pontos = resultado.faceLandmarks[escolhido];
+    const matriz = resultado.facialTransformationMatrixes[escolhido];
     if (pontos === undefined || matriz === undefined) {
       return null;
     }

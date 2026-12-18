@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { semViolacoesGraves } from './axe';
 
 const temModelo = existsSync('dist/models/face_landmarker.task');
 
@@ -37,6 +38,7 @@ test('abre a câmera, procura o rosto e só fala com o próprio site', async ({ 
   await page.goto('./?debug=1');
   await page.getByRole('button', { name: 'Permitir câmera' }).click();
   await expect(page.locator('#mensagem')).toHaveText('Posicione o rosto dentro do contorno', { timeout: 45_000 });
+  await semViolacoesGraves(page);
   await page.locator('.debug-resumo').click();
   await expect(page.locator('.debug pre')).toContainText('Estado searching');
   await expect(page.locator('.debug pre')).toContainText('OC-0001 (PROVISÓRIO)');

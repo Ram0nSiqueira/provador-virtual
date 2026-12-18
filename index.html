@@ -12,6 +12,10 @@
       <section id="tela-aviso" class="tela tela-aviso" aria-labelledby="aviso-titulo">
         <h1 id="aviso-titulo"></h1>
         <ul id="aviso-itens"></ul>
+        <details class="saiba-mais">
+          <summary id="saiba-mais-titulo"></summary>
+          <ul id="saiba-mais-itens"></ul>
+        </details>
         <div class="acoes">
           <button id="btn-permitir" class="btn btn-principal" type="button"></button>
           <button id="btn-agora-nao" class="btn btn-secundario" type="button"></button>
@@ -21,13 +25,16 @@
 
       <section id="tela-prova" class="tela tela-prova" hidden>
         <video id="video" playsinline muted></video>
-        <canvas id="canvas" aria-label="Imagem da câmera com o óculos"></canvas>
+        <canvas id="canvas" role="img" aria-label="Imagem da câmera com o óculos"></canvas>
         <div id="contorno" class="contorno" aria-hidden="true"></div>
         <header class="barra-topo">
           <button id="btn-fechar" class="btn btn-icone" type="button" aria-label="Fechar">✕</button>
           <span id="selo" class="selo"></span>
         </header>
         <p id="mensagem" class="mensagem" aria-live="polite"></p>
+        <button id="btn-cancelar-calibracao" class="btn btn-secundario btn-cancelar" type="button" hidden></button>
+        <p id="girar" class="girar" aria-hidden="true"></p>
+        <p id="anuncio" class="so-leitor" aria-live="polite"></p>
         <div id="pausa" class="pausa" hidden>
           <p id="pausa-texto"></p>
           <button id="btn-continuar" class="btn btn-principal" type="button"></button>
@@ -37,7 +44,11 @@
       <section id="tela-erro" class="tela tela-erro" hidden aria-live="assertive">
         <p id="erro-texto" class="erro-texto"></p>
         <p id="erro-ajuda" class="nota"></p>
-        <button id="btn-erro" class="btn btn-principal" type="button"></button>
+        <div id="erro-fotos" class="erro-fotos" hidden></div>
+        <div class="acoes">
+          <button id="btn-erro" class="btn btn-principal" type="button"></button>
+          <button id="btn-erro-2" class="btn btn-secundario" type="button" hidden></button>
+        </div>
       </section>
     </main>
     <script type="module" src="/src/main.ts"></script>

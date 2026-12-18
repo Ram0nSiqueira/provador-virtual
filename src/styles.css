@@ -124,6 +124,74 @@ body {
   width: 100%;
   height: 100%;
   transform: scaleX(-1);
+  opacity: 0;
+  transition: opacity 250ms ease-out;
+}
+
+#canvas.visivel {
+  opacity: 1;
+}
+
+.saiba-mais summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.saiba-mais ul {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.5;
+  font-size: 0.95rem;
+}
+
+.btn-cancelar {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(env(safe-area-inset-bottom) + 88px);
+  background: var(--cor-suave);
+}
+
+.girar {
+  display: none;
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .girar {
+    display: block;
+    position: absolute;
+    top: calc(env(safe-area-inset-top) + 12px);
+    left: 50%;
+    transform: translateX(-50%);
+    margin: 0;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: var(--cor-suave);
+  }
+}
+
+.so-leitor {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.erro-fotos {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.erro-fotos img {
+  width: 100%;
+  border-radius: 8px;
 }
 
 .contorno {
@@ -248,7 +316,8 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .contorno {
+  .contorno,
+  #canvas {
     transition: none;
   }
 }

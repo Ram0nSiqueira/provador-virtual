@@ -15,7 +15,7 @@ function errorKind(erro: unknown): CameraErrorKind {
   if (nome === 'NotAllowedError' || nome === 'SecurityError') {
     return 'negada';
   }
-  if (nome === 'NotFoundError' || nome === 'OverconstrainedError') {
+  if (nome === 'NotFoundError') {
     return 'sem-camera';
   }
   if (nome === 'NotReadableError' || nome === 'AbortError') {
@@ -42,7 +42,8 @@ export async function openFrontCamera(idealWidth: number, idealHeight: number): 
   try {
     return await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user' } });
   } catch (erro) {
-    throw new CameraError(errorKind(erro), erro);
+    const nome = erro instanceof Error ? erro.name : '';
+    throw new CameraError(nome === 'OverconstrainedError' ? 'desconhecido' : errorKind(erro), erro);
   }
 }
 
