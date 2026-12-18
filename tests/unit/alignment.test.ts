@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { projectToPixels, transformPoint } from '../../src/core/matrix';
+import { poseMatrix } from './helpers';
 import {
   canonicalCentroid,
+  projectAnchorPoint,
   landmarkCentroidPx,
   measureAlignment,
   RelativeJitter,
@@ -94,5 +96,26 @@ describe('tremor relativo', () => {
     t.resetHistory();
     expect(t.historyCount).toBe(0);
     expect(t.historyMedian()).toBeNull();
+  });
+});
+
+describe('paralaxe do giro', () => {
+  it('lente levada à profundidade dos olhos não cria assimetria falsa com o rosto girado', () => {
+    const m = poseMatrix(5, 0, 0, 0, 0, -40);
+    const p = (x: number, y: number, z: number) => projectAnchorPoint(m, { x, y, z }, 63, 720, 1280);
+    const zOlho = 3;
+    const zLente = 4.5;
+    const base = {
+      bridgePx: p(0, 0, zLente),
+      noseTopPx: p(0, 0.5, zLente),
+      noseLowPx: p(0, -1.5, zLente),
+      pupilAPx: p(-3, 0, zOlho),
+      pupilBPx: p(3, 0, zOlho),
+      ipdMm: 60,
+    };
+    const naFrente = measureAlignment({ ...base, lensAPx: p(-3.2, 0, zLente), lensBPx: p(3.2, 0, zLente) });
+    const naProfundidade = measureAlignment({ ...base, lensAPx: p(-3.2, 0, zOlho), lensBPx: p(3.2, 0, zOlho) });
+    expect(naFrente?.lensAsymmetryMm).toBeGreaterThan(1.5);
+    expect(naProfundidade?.lensAsymmetryMm).toBeLessThan(0.2);
   });
 });

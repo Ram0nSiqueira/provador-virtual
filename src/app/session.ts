@@ -631,7 +631,16 @@ class Session {
       warnSplayDeg: this.manifesto?.fit?.templeSpreadWarnDeg ?? config.seating.warnSplayDeg,
     });
     this.scene.applySeating(this.assento, this.anchors);
-    this.pontosProduto = this.scene.productPointsInAnchor();
+    const pontos = this.scene.productPointsInAnchor();
+    const zOlhos = canonicalCentroid(this.canonical, [33, 133, 362, 263]).z;
+    this.pontosProduto =
+      pontos === null
+        ? null
+        : {
+            bridge: pontos.bridge,
+            lensA: { x: pontos.lensA.x, y: pontos.lensA.y, z: zOlhos },
+            lensB: { x: pontos.lensB.x, y: pontos.lensB.y, z: zOlhos },
+          };
     this.alinhamentoLateral.length = 0;
     this.alinhamentoAssimetria.length = 0;
   }
