@@ -230,4 +230,11 @@ describe('rosto parcial', () => {
     const fora = syntheticLandmarks(canonical, poseMatrix(0, 0, 0, 14, 0, -45), 63, 720, 1280);
     expect(isPartialFace(fora, 0.02)).toBe(true);
   });
+
+  it('não esconde o óculos quando só a testa ou o queixo saem do quadro', () => {
+    const perto = syntheticLandmarks(canonical, poseMatrix(0, 0, 0, 0, -9, -22), 63, 720, 1280);
+    const caixa = faceBoxNormalized(perto);
+    expect(caixa.minY < 0.02 || caixa.maxY > 0.98).toBe(true);
+    expect(isPartialFace(perto, 0.02)).toBe(false);
+  });
 });

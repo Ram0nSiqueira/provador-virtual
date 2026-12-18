@@ -50,6 +50,7 @@ const BASE = import.meta.env.BASE_URL;
 const PONTE = 168;
 const ANCORA_INICIAL: Anchoring = params.get('ancora') === 'pontos' ? 'pontos' : 'matriz';
 const EXPOSICAO_ADAPTATIVA = params.get('exposicao') !== '0';
+const FILTRO_ANTIGO = params.get('filtro') === 'antigo';
 
 function median(v: number[]): number | null {
   return v.length === 0 ? null : percentile(v, 50);
@@ -144,7 +145,7 @@ class Session {
   private ultimaExposicaoT = 0;
 
   private readonly maquina = new TrackingStateMachine(config.stateMachine);
-  private readonly filtro = new PoseFilter({ ...config.filters });
+  private readonly filtro = new PoseFilter(FILTRO_ANTIGO ? { ...config.filters, ...config.filtersPhase3 } : { ...config.filters });
   private readonly qualidade = new QualityManager(config.quality, TIER_INICIAL);
   private readonly matrizFiltrada = new Float32Array(16);
   private temMatriz = false;
@@ -747,6 +748,7 @@ class Session {
     const assim = this.alinhamentoAssimetria;
     return {
       ancora: this.ancoragem,
+      filtro: FILTRO_ANTIGO ? 'fase 3' : 'fase 4',
       comparacaoAncora: this.comparacaoAncora,
       tremorRelativo: { matriz: tremor('matriz'), pontos: tremor('pontos') },
       alinhamento: {

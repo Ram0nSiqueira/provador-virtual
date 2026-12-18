@@ -13,11 +13,15 @@ export const config = {
     idealHeight: 720,
   },
   filters: {
-    position: { minCutoff: 1.2, beta: 0.08, dCutoff: 1 },
-    rotation: { minCutoff: 1.2, beta: 0.6, dCutoff: 1 },
+    position: { minCutoff: 1.0, beta: 1.0, dCutoff: 3 },
+    rotation: { minCutoff: 1.0, beta: 1.5, dCutoff: 3 },
     maxJumpCm: 8,
     maxJumpDeg: 25,
     acceptAfter: 3,
+  },
+  filtersPhase3: {
+    position: { minCutoff: 1.2, beta: 0.08, dCutoff: 1 },
+    rotation: { minCutoff: 1.2, beta: 0.6, dCutoff: 1 },
   },
   anchoring: {
     pointFilter: { minCutoff: 1.0, beta: 0.005, dCutoff: 1 },

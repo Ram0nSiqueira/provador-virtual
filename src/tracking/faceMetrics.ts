@@ -79,7 +79,7 @@ export function relativeFaceSize(landmarks: Float32Array, width: number, height:
   return eyeCornerDistancePx(landmarks, width, height) / width;
 }
 
-const PONTOS_ESSENCIAIS = [33, 263, 168, 234, 454, 10, 152];
+const PONTOS_ESSENCIAIS = [33, 263, 168, 6, 234, 454];
 
 export function isPartialFace(landmarks: Float32Array, margem: number): boolean {
   for (const i of PONTOS_ESSENCIAIS) {
