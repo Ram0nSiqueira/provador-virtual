@@ -192,6 +192,7 @@ class Session {
   async start(): Promise<void> {
     this.rede.start();
     this.inicioSessao = performance.now();
+    this.canvas.style.visibility = 'hidden';
     showScreen('prova');
     el('selo').textContent = BADGE.aproximado;
     el('btn-fechar').onclick = () => this.close();
@@ -411,6 +412,7 @@ class Session {
     this.contorno.classList.toggle('oculto', this.estado === 'tracking');
     this.updateMessage();
     this.scene.render();
+    if (this.canvas.style.visibility === 'hidden') this.canvas.style.visibility = 'visible';
 
     const trabalho = performance.now() - inicioTrabalho;
     this.janelaTrabalho.push(agora, trabalho);
@@ -860,6 +862,7 @@ class Session {
     this.canvas.removeEventListener('click', this.aoTocarTela);
     void this.wakeLock?.release().catch(() => undefined);
     this.wakeLock = null;
+    this.canvas.style.visibility = 'hidden';
     showScreen('aviso');
   }
 }
